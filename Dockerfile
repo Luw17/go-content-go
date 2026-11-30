@@ -1,16 +1,19 @@
 FROM golang:1.23-alpine AS build
 ARG VERSION=2.1.0
+ARG TARGETARCH=amd64
 WORKDIR /src
+RUN apk add --no-cache ca-certificates
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN mkdir -p /runtime/data /runtime/uploads /runtime/backups /runtime/plugins \
     && chmod 0750 /runtime/data /runtime/uploads /runtime/backups \
-    && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /runtime/gcg ./cmd/server \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /runtime/gcg ./cmd/server \
     && ln -s /app/gcg /runtime/server
 
 FROM scratch
 WORKDIR /app
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build --chown=65532:65532 /runtime/ /app/
 USER 65532:65532
 ENV GCG_ADDR=:8080 \

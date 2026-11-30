@@ -164,8 +164,18 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	staticVersions := make(map[string]string, 4)
-	for _, name := range []string{"admin.css", "style.css", "admin.js", "htmx.min.js"} {
+	staticAssets := []string{
+		"admin.css",
+		"style.css",
+		"admin.js",
+		"htmx.min.js",
+		"brand/gcg-icon.svg",
+		"brand/gcg-icon-dark.svg",
+		"brand/gcg-logo-light.svg",
+		"brand/gcg-logo-dark.svg",
+	}
+	staticVersions := make(map[string]string, len(staticAssets))
+	for _, name := range staticAssets {
 		version, err := embeddedweb.StaticVersion(name)
 		if err != nil {
 			return nil, fmt.Errorf("version static asset %q: %w", name, err)

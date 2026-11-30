@@ -120,7 +120,8 @@ func sendFormWebhook(ctx context.Context, rawURL string, sub builder.FormSubmiss
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := safeWebhookHTTPClient(allowPrivateWebhookTargetsForTest)
+	client, transport := safeWebhookHTTPClient(allowPrivateWebhookTargetsForTest)
+	defer transport.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -132,7 +133,7 @@ func sendFormWebhook(ctx context.Context, rawURL string, sub builder.FormSubmiss
 	return nil
 }
 
-func safeWebhookHTTPClient(allowPrivate bool) *http.Client {
+func safeWebhookHTTPClient(allowPrivate bool) (*http.Client, *http.Transport) {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -155,7 +156,7 @@ func safeWebhookHTTPClient(allowPrivate bool) *http.Client {
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
 		},
 	}
-	return &http.Client{
+	client := &http.Client{
 		Timeout:   5 * time.Second,
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -168,6 +169,7 @@ func safeWebhookHTTPClient(allowPrivate bool) *http.Client {
 			return nil
 		},
 	}
+	return client, transport
 }
 
 func isBlockedWebhookIP(ip netip.Addr) bool {
@@ -202,8 +204,8 @@ func sendFormSMTP(ctx context.Context, settings siteconfig.Settings, sub builder
 		from, to, subject, sanitizeEmailHeader(sub.PagePath), sanitizeEmailHeader(sub.SenderName), sanitizeEmailHeader(sub.SenderEmail), sub.Message)
 
 	addr := net.JoinHostPort(host, port)
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	conn, implicitTLS, err := dialSMTP(ctx, addr, port, tlsConfig)
 	if err != nil {
 		return err
 	}
@@ -220,9 +222,11 @@ func sendFormSMTP(ctx context.Context, settings siteconfig.Settings, sub builder
 	}
 	defer client.Close()
 
-	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
-			return err
+	if !implicitTLS {
+		if ok, _ := client.Extension("STARTTLS"); ok {
+			if err := client.StartTLS(tlsConfig); err != nil {
+				return err
+			}
 		}
 	}
 	if settings.SMTPUser != "" {
@@ -248,4 +252,26 @@ func sendFormSMTP(ctx context.Context, settings siteconfig.Settings, sub builder
 		return err
 	}
 	return client.Quit()
+}
+
+func dialSMTP(ctx context.Context, addr, port string, tlsConfig *tls.Config) (net.Conn, bool, error) {
+	netDialer := &net.Dialer{Timeout: 5 * time.Second}
+	if port == "465" {
+		cfg := tlsConfig
+		if cfg == nil {
+			cfg = &tls.Config{MinVersion: tls.VersionTLS12}
+		} else if cfg.MinVersion < tls.VersionTLS12 {
+			cloned := cfg.Clone()
+			cloned.MinVersion = tls.VersionTLS12
+			cfg = cloned
+		}
+		tlsDialer := &tls.Dialer{
+			NetDialer: netDialer,
+			Config:    cfg,
+		}
+		conn, err := tlsDialer.DialContext(ctx, "tcp", addr)
+		return conn, true, err
+	}
+	conn, err := netDialer.DialContext(ctx, "tcp", addr)
+	return conn, false, err
 }

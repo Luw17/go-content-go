@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{.Title}} | Go Content Go!</title>
-    <link rel="icon" type="image/svg+xml" href="/static/brand/gcg-icon.svg">
+    <link rel="icon" type="image/svg+xml" href="/static/brand/gcg-icon.svg?v={{staticVersion "brand/gcg-icon.svg"}}">
     <link rel="stylesheet" href="/static/admin.css?v={{staticVersion "admin.css"}}">
     <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
     <script src="/static/htmx.min.js?v={{staticVersion "htmx.min.js"}}" defer></script>
@@ -13,7 +13,7 @@
   <body class="admin-body">
     <aside class="admin-sidebar">
       <a class="brand" href="/admin/">
-        <img class="brand-icon" src="/static/brand/gcg-icon-dark.svg" alt="" width="24" height="24">
+        <img class="brand-icon" src="/static/brand/gcg-icon-dark.svg?v={{staticVersion "brand/gcg-icon-dark.svg"}}" alt="" width="24" height="24">
         <span class="brand-name">Go Content Go</span>
         <span class="brand-badge">gcg</span>
       </a>

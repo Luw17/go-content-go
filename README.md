@@ -1,3 +1,11 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/static/brand/gcg-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="web/static/brand/gcg-logo-light.svg">
+    <img alt="Go Content Go!" src="web/static/brand/gcg-logo-light.svg" width="390">
+  </picture>
+</p>
+
 # 🚀 Go Content Go!
 
 > An ultra-fast, single-binary CMS powered by Go and SQLite. Built for high performance, zero-setup deployments, and seamless hybrid support (Monolith & Headless).
