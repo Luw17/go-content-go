@@ -41,7 +41,7 @@ Compile ou baixe o binário da sua plataforma (`make build` gera `dist/gcg-<os>-
 ### Recursos AI-Native & Headless (v3.0)
 
 - **`/llms.txt` e `/llms-full.txt`**: índice estruturado em Markdown (e dump completo opcional) para consumo por agentes de IA, respeitando `noindex`.
-- **MCP Server embutido (`gcg mcp`)**: conecte Claude, Cursor, Antigravity ou outros clientes MCP diretamente ao banco SQLite do CMS via stdio para listar, criar, editar e publicar posts, páginas, categorias, menus e configurações.
+- **MCP Server embutido (`gcg mcp` e `POST /mcp`)**: conecte Claude, Cursor, Antigravity ou outros clientes MCP tanto localmente via SQLite (`gcg mcp --db data/go-content-go.db`) quanto remotamente em produção via HTTPS (`POST https://seu-site.com/mcp` ou `gcg mcp --url https://seu-site.com --api-key gocg_...`).
 - **Headless REST API v1 + OpenAPI 3.1**: endpoints públicos de leitura (`GET /api/v1/posts`, `/pages`, `/categories`, `/search`, `/menus/{location}`, `/site`) e escrita autenticada via `X-API-Key` / `Authorization: Bearer` (`POST`/`PUT`/`DELETE`), com spec em `/api/v1/openapi.json` e referência em `/api/v1/docs`.
 - **Webhooks de Conteúdo**: configure em `/admin/settings` eventos `post.published`, `post.updated`, `post.deleted`, `page.*` com assinatura HMAC-SHA256 (`X-GCG-Signature`) e proteção SSRF para acionar rebuilds em Vercel, Cloudflare, Astro ou Next.js.
 - **Plugins Lua de referência**: veja exemplos prontos e testados em `examples/plugins/` (`reading-callout`, `seo-jsonld-org`, `meta-verification`).

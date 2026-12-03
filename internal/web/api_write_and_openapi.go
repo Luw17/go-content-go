@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -590,4 +591,37 @@ func (h *handler) apiDocs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodHead {
 		_, _ = w.Write([]byte(page))
 	}
+}
+
+func (h *handler) mcpHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST, OPTIONS")
+		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "MCP HTTP endpoint accepts POST JSON-RPC 2.0 requests")
+		return
+	}
+	userID, ok := h.requireAPIKey(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_body", "failed to read request body")
+		return
+	}
+	respBytes, shouldRespond, err := h.mcpServer.HandleMessage(r.Context(), body, userID)
+	if err != nil {
+		slog.Error("handle HTTP MCP message", "error", err)
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "failed to process MCP request")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if !shouldRespond {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(respBytes)
 }

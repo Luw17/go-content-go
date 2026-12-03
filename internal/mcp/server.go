@@ -2,13 +2,17 @@ package mcp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Luw17/go-content-go/internal/auth"
 	"github.com/Luw17/go-content-go/internal/content"
@@ -20,9 +24,11 @@ import (
 const ProtocolVersion = "2024-11-05"
 
 type Server struct {
-	db      *sql.DB
-	menus   *navigation.Store
-	version string
+	db             *sql.DB
+	menus          *navigation.Store
+	version        string
+	onCacheClear   func()
+	onContentEvent func(event string, item content.Item)
 }
 
 type rpcRequest struct {
@@ -77,6 +83,105 @@ func NewServer(db *sql.DB, version string) (*Server, error) {
 	}, nil
 }
 
+// SetCallbacks attaches optional cache invalidation and content event callbacks (used by HTTP /mcp).
+func (s *Server) SetCallbacks(onCacheClear func(), onContentEvent func(event string, item content.Item)) {
+	s.onCacheClear = onCacheClear
+	s.onContentEvent = onContentEvent
+}
+
+// HandleMessage processes a single JSON-RPC 2.0 message and returns the encoded response.
+// The boolean return value is false for notifications that do not expect a response.
+func (s *Server) HandleMessage(ctx context.Context, raw []byte, authorID int64) ([]byte, bool, error) {
+	var req rpcRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		out, _ := json.Marshal(rpcResponse{
+			JSONRPC: "2.0",
+			Error:   &rpcError{Code: -32700, Message: "parse error"},
+		})
+		return out, true, nil
+	}
+	resp, shouldRespond := s.handleRequest(ctx, req, authorID)
+	if !shouldRespond {
+		return nil, false, nil
+	}
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return nil, false, fmt.Errorf("marshal MCP response: %w", err)
+	}
+	return out, true, nil
+}
+
+// ServeRemoteStdio proxies newline-delimited JSON-RPC 2.0 messages over stdio to a remote GCG /mcp endpoint.
+func ServeRemoteStdio(ctx context.Context, rawBaseURL, apiKey string, in io.Reader, out io.Writer) error {
+	parsed, err := url.Parse(strings.TrimSpace(rawBaseURL))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+		return fmt.Errorf("invalid remote URL %q (must be http or https)", rawBaseURL)
+	}
+	endpoint := strings.TrimRight(parsed.String(), "/")
+	if !strings.HasSuffix(endpoint, "/mcp") {
+		endpoint += "/mcp"
+	}
+	apiKey = strings.TrimSpace(apiKey)
+	if apiKey == "" {
+		return errors.New("API key is required for remote MCP mode (--api-key or GCG_MCP_API_KEY)")
+	}
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewBufferString(line))
+		if err != nil {
+			return fmt.Errorf("build remote MCP request: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("X-API-Key", apiKey)
+
+		resp, err := client.Do(req)
+		if err != nil {
+			errPayload, _ := json.Marshal(rpcResponse{
+				JSONRPC: "2.0",
+				Error:   &rpcError{Code: -32000, Message: fmt.Sprintf("remote MCP request failed: %v", err)},
+			})
+			_, _ = out.Write(append(errPayload, '\n'))
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+		_ = resp.Body.Close()
+		if readErr != nil {
+			return fmt.Errorf("read remote MCP response: %w", readErr)
+		}
+		if resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent || len(bytes.TrimSpace(body)) == 0 {
+			continue
+		}
+		if resp.StatusCode >= 400 {
+			errPayload, _ := json.Marshal(rpcResponse{
+				JSONRPC: "2.0",
+				Error:   &rpcError{Code: -32000, Message: fmt.Sprintf("remote MCP HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))},
+			})
+			_, _ = out.Write(append(errPayload, '\n'))
+			continue
+		}
+		trimmed := bytes.TrimSpace(body)
+		if _, err := out.Write(append(trimmed, '\n')); err != nil {
+			return fmt.Errorf("write remote MCP response: %w", err)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("read MCP input: %w", err)
+	}
+	return nil
+}
+
 // ServeStdio reads newline-delimited JSON-RPC 2.0 requests from in and writes responses to out.
 func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
@@ -99,7 +204,7 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 			})
 			continue
 		}
-		resp, shouldRespond := s.handleRequest(ctx, req)
+		resp, shouldRespond := s.handleRequest(ctx, req, 0)
 		if !shouldRespond {
 			continue
 		}
@@ -113,7 +218,7 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 	return nil
 }
 
-func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (rpcResponse, bool) {
+func (s *Server) handleRequest(ctx context.Context, req rpcRequest, authorID int64) (rpcResponse, bool) {
 	isNotification := len(req.ID) == 0 || string(req.ID) == "null"
 	switch req.Method {
 	case "initialize":
@@ -151,7 +256,7 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (rpcResponse
 				Error:   &rpcError{Code: -32602, Message: "invalid tool call parameters"},
 			}, true
 		}
-		result, isErr := s.callTool(ctx, params.Name, params.Arguments)
+		result, isErr := s.callTool(ctx, params.Name, params.Arguments, authorID)
 		return rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
@@ -353,7 +458,26 @@ func (s *Server) defaultAuthorID(ctx context.Context) int64 {
 	return 1
 }
 
-func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMessage) (string, bool) {
+func (s *Server) notifyCacheClear() {
+	if s.onCacheClear != nil {
+		s.onCacheClear()
+	}
+}
+
+func (s *Server) notifyContentEvent(event string, item content.Item) {
+	if s.onContentEvent != nil {
+		s.onContentEvent(event, item)
+	}
+}
+
+func (s *Server) resolveAuthorID(ctx context.Context, authorID int64) int64 {
+	if authorID > 0 {
+		return authorID
+	}
+	return s.defaultAuthorID(ctx)
+}
+
+func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMessage, authorID int64) (string, bool) {
 	switch name {
 	case "list_content":
 		var args struct {
@@ -446,9 +570,15 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			SEOTitle:       args.SEOTitle,
 			SEODescription: args.SEODescription,
 			Noindex:        args.Noindex,
-		}, s.defaultAuthorID(ctx))
+		}, s.resolveAuthorID(ctx, authorID))
 		if err != nil {
 			return err.Error(), true
+		}
+		s.notifyCacheClear()
+		if item.Status == content.StatusPublished {
+			s.notifyContentEvent(mcpWebhookEvent(item.Type, "published"), item)
+		} else {
+			s.notifyContentEvent(mcpWebhookEvent(item.Type, "updated"), item)
 		}
 		return mustJSON(item), false
 
@@ -522,9 +652,15 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			SEOTitle:       seoTitle,
 			SEODescription: seoDesc,
 			Noindex:        noindex,
-		}, s.defaultAuthorID(ctx))
+		}, s.resolveAuthorID(ctx, authorID))
 		if err != nil {
 			return err.Error(), true
+		}
+		s.notifyCacheClear()
+		if updated.Status == content.StatusPublished && existing.Status != content.StatusPublished {
+			s.notifyContentEvent(mcpWebhookEvent(updated.Type, "published"), updated)
+		} else {
+			s.notifyContentEvent(mcpWebhookEvent(updated.Type, "updated"), updated)
 		}
 		return mustJSON(updated), false
 
@@ -540,6 +676,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if args.Type == "" {
 			args.Type = content.TypePost
 		}
+		existing, existingErr := content.Get(ctx, s.db, args.ID, args.Type)
 		if args.Permanent {
 			if err := content.Trash(ctx, s.db, args.ID, args.Type); err != nil && !errors.Is(err, content.ErrNotFound) {
 				return err.Error(), true
@@ -551,6 +688,10 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			if err := content.Trash(ctx, s.db, args.ID, args.Type); err != nil {
 				return err.Error(), true
 			}
+		}
+		s.notifyCacheClear()
+		if existingErr == nil {
+			s.notifyContentEvent(mcpWebhookEvent(existing.Type, "deleted"), existing)
 		}
 		return mustJSON(map[string]any{"deleted": true, "id": args.ID, "permanent": args.Permanent}), false
 
@@ -576,6 +717,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err != nil {
 			return err.Error(), true
 		}
+		s.notifyCacheClear()
 		return mustJSON(cat), false
 
 	case "list_menus":
@@ -642,6 +784,14 @@ func (s *Server) readResource(ctx context.Context, uri string) (string, string, 
 	default:
 		return "", "", fmt.Errorf("unknown resource URI: %s", uri)
 	}
+}
+
+func mcpWebhookEvent(contentType, action string) string {
+	prefix := "post"
+	if contentType == content.TypePage {
+		prefix = "page"
+	}
+	return prefix + "." + action
 }
 
 func mustJSON(v any) string {

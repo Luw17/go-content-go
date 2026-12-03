@@ -25,7 +25,7 @@ import (
 	"github.com/Luw17/go-content-go/internal/web"
 )
 
-var version = "3.0.0-dev"
+var version = "3.0.1-dev"
 
 func main() {
 	if err := runCLI(os.Args[1:], os.Stdout); err != nil {
@@ -314,17 +314,32 @@ func runDisable2FA(args []string, stdout io.Writer) error {
 func runMCP(args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := flag.NewFlagSet("gcg mcp", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	dbFlag := fs.String("db", "", "SQLite database path")
+	dbFlag := fs.String("db", "", "SQLite database path (local mode)")
 	envFileFlag := fs.String("env-file", "", "optional dotenv file path")
+	urlFlag := fs.String("url", "", "remote Go Content Go! base URL (e.g. https://mysite.com) for remote MCP proxy mode")
+	apiKeyFlag := fs.String("api-key", "", "API key for remote MCP proxy mode (or GCG_MCP_API_KEY)")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("parse flags: %w", err)
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	remoteURL := strings.TrimSpace(*urlFlag)
+	if remoteURL == "" {
+		remoteURL = strings.TrimSpace(os.Getenv("GCG_MCP_URL"))
+	}
+	if remoteURL != "" {
+		apiKey := strings.TrimSpace(*apiKeyFlag)
+		if apiKey == "" {
+			apiKey = strings.TrimSpace(os.Getenv("GCG_MCP_API_KEY"))
+		}
+		return mcp.ServeRemoteStdio(ctx, remoteURL, apiKey, stdin, stdout)
+	}
+
 	cfg, err := loadAdminCLIConfig(*dbFlag, *envFileFlag)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	db, err := database.Open(ctx, cfg.DatabasePath)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)

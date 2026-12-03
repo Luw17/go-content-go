@@ -26,6 +26,7 @@ import (
 	"github.com/Luw17/go-content-go/internal/cache"
 	"github.com/Luw17/go-content-go/internal/content"
 	"github.com/Luw17/go-content-go/internal/database"
+	"github.com/Luw17/go-content-go/internal/mcp"
 	"github.com/Luw17/go-content-go/internal/media"
 	"github.com/Luw17/go-content-go/internal/navigation"
 	"github.com/Luw17/go-content-go/internal/plugins"
@@ -52,6 +53,7 @@ type handler struct {
 	builder         *builder.Store
 	themes          *themeengine.Manager
 	plugins         *plugins.Manager
+	mcpServer       *mcp.Server
 	cache           *cache.Cache
 	loginProtection *cache.LoginProtection
 	uploadDir       string
@@ -251,14 +253,19 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize form rate limiter: %w", err)
 	}
+	mcpServer, err := mcp.NewServer(db, "3.0.1")
+	if err != nil {
+		return nil, fmt.Errorf("initialize MCP server: %w", err)
+	}
 	h := &handler{
 		db: db, templates: templates, media: mediaStore, menus: menuStore, builder: builderStore, themes: themeManager, plugins: pluginManager,
-		cache: responseCache, loginProtection: loginProtection,
+		mcpServer: mcpServer, cache: responseCache, loginProtection: loginProtection,
 		uploadDir: settings.UploadDir, themeDir: settings.ThemeDir, pluginDir: settings.PluginDir, backupDir: settings.BackupDir,
 		backupRetention: settings.BackupRetention, trustedProxies: trustedPrefixes,
 		recoveryFlash: make(map[string][]string),
 		apiKeyFlash:   make(map[string]string),
 	}
+	mcpServer.SetCallbacks(responseCache.Clear, h.emitContentEventWebhook)
 	mux := http.NewServeMux()
 	staticHandler := http.FileServer(http.FS(staticFiles))
 	mux.Handle("/static/", http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -397,6 +404,8 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 	api.HandleFunc("/", h.apiNotFound)
 	apiWithLimit := apiLimiter.MiddlewareWithIP("api", h.clientAddress, responseCache.Middleware(api))
 	mux.Handle("/api/v1/", publicAPICORS(apiWithLimit))
+	mcpHandler := apiLimiter.MiddlewareWithIP("api", h.clientAddress, http.HandlerFunc(h.mcpHTTP))
+	mux.Handle("/mcp", publicAPICORS(mcpHandler))
 	mux.Handle("/", responseCache.MiddlewareWithKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Luw17/go-content-go/internal/auth"
 	"github.com/Luw17/go-content-go/internal/content"
+	"github.com/Luw17/go-content-go/internal/mcp"
 	"github.com/Luw17/go-content-go/internal/siteconfig"
 	"github.com/Luw17/go-content-go/internal/webhooks"
 )
@@ -291,5 +292,54 @@ func TestAdminWebhookManagement(t *testing.T) {
 	hooks, err := webhooks.List(ctx, db)
 	if err != nil || len(hooks) != 1 || hooks[0].Name != "Vercel Hook" {
 		t.Fatalf("webhooks.List() = %+v, %v", hooks, err)
+	}
+}
+
+func TestRemoteMCPHTTPAndStdioProxy(t *testing.T) {
+	handler, db := newV3TestServer(t)
+	ctx := context.Background()
+	admin, err := auth.CreateInitialAdmin(ctx, db, "admin", "strong-pass-12345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rawKey, err := auth.CreateAPIKey(ctx, db, "Remote MCP Agent", admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Unauthenticated POST /mcp must return 401.
+	unauthRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated POST /mcp = %d, want 401", unauthRec.Code)
+	}
+
+	// 2. End-to-end remote stdio proxy -> HTTP POST /mcp -> SQLite -> Public API.
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_content","arguments":{"type":"post","title":"Remote MCP Post","slug":"remote-mcp-post","content":"Created over HTTPS MCP!","status":"published"}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	if err := mcp.ServeRemoteStdio(ctx, ts.URL, rawKey, strings.NewReader(input), &out); err != nil {
+		t.Fatalf("ServeRemoteStdio() error = %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("remote MCP responses = %d, want 2\noutput:\n%s", len(lines), out.String())
+	}
+	if !strings.Contains(lines[1], "Remote MCP Post") {
+		t.Errorf("create_content response missing Remote MCP Post: %s", lines[1])
+	}
+
+	// 3. Confirm cache was invalidated and post is immediately visible via GET /api/v1/posts/remote-mcp-post.
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/api/v1/posts/remote-mcp-post", nil))
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), "Created over HTTPS MCP!") {
+		t.Fatalf("GET /api/v1/posts/remote-mcp-post = %d (%s)", getRec.Code, getRec.Body.String())
 	}
 }

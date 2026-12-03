@@ -1,5 +1,5 @@
 FROM golang:1.23-alpine AS build
-ARG VERSION=3.0.0
+ARG VERSION=3.0.1
 ARG TARGETARCH=amd64
 WORKDIR /src
 RUN apk add --no-cache ca-certificates
