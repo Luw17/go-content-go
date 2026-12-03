@@ -147,7 +147,8 @@ func (h *handler) reorderCategories(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CSRF inválido.", http.StatusForbidden)
 		return
 	}
-	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+	var order []int64
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "application/json") {
 		var body struct {
 			Order []int64 `json:"order"`
 		}
@@ -155,11 +156,30 @@ func (h *handler) reorderCategories(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "JSON inválido.", http.StatusBadRequest)
 			return
 		}
+		order = body.Order
 	} else {
 		if err := parseForm(w, r); err != nil {
 			http.Error(w, "Formulário inválido.", http.StatusBadRequest)
 			return
 		}
+		for _, part := range strings.Split(r.FormValue("order"), ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			id, err := strconv.ParseInt(part, 10, 64)
+			if err != nil || id <= 0 {
+				http.Error(w, "Ordem de categorias inválida.", http.StatusBadRequest)
+				return
+			}
+			order = append(order, id)
+		}
 	}
+	if err := content.ReorderCategories(r.Context(), h.db, order); err != nil {
+		log.Printf("reorder categories: %v", err)
+		http.Error(w, "Não foi possível reordenar as categorias.", http.StatusInternalServerError)
+		return
+	}
+	h.cache.Clear()
 	w.WriteHeader(http.StatusNoContent)
 }

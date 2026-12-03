@@ -1,0 +1,12 @@
+.git
+.gitignore
+.dockerignore
+data
+dist
+uploads
+backups
+internal/web/uploads
+*.db
+*.db-wal
+*.db-shm
+*.log

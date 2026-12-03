@@ -74,6 +74,7 @@ type Category struct {
 	ParentID  int64
 	ParentIDs []int64
 	Depth     int
+	SortOrder int
 }
 
 type Input struct {
@@ -302,7 +303,7 @@ func PublishedPages(ctx context.Context, db *sql.DB) ([]Item, error) {
 // selecting only the lightweight fields needed for sitemap generation.
 func PublishedIndexable(ctx context.Context, db *sql.DB) ([]Item, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, content_type, slug, updated_at, COALESCE(published_at, '')
+		SELECT id, content_type, title, slug, COALESCE(seo_description, ''), updated_at, COALESCE(published_at, '')
 		FROM posts
 		WHERE status = 'published' AND deleted_at IS NULL AND noindex = 0
 		ORDER BY COALESCE(published_at, updated_at) DESC, id DESC
@@ -314,7 +315,7 @@ func PublishedIndexable(ctx context.Context, db *sql.DB) ([]Item, error) {
 	var items []Item
 	for rows.Next() {
 		var item Item
-		if err := rows.Scan(&item.ID, &item.Type, &item.Slug, &item.UpdatedAt, &item.PublishedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Type, &item.Title, &item.Slug, &item.SEODescription, &item.UpdatedAt, &item.PublishedAt); err != nil {
 			return nil, fmt.Errorf("scan indexable content: %w", err)
 		}
 		items = append(items, item)
@@ -331,7 +332,6 @@ func Save(ctx context.Context, db *sql.DB, input Input, authorID int64) (Item, e
 	if len(input.Content) > maxContentSize {
 		return Item{}, ErrInvalidInput
 	}
-	input.Content = htmlPolicy.Sanitize(input.Content)
 	input.FeaturedImage = strings.TrimSpace(input.FeaturedImage)
 	input.SEOTitle = strings.TrimSpace(input.SEOTitle)
 	input.SEODescription = strings.TrimSpace(input.SEODescription)
@@ -522,7 +522,7 @@ func Save(ctx context.Context, db *sql.DB, input Input, authorID int64) (Item, e
 }
 
 func Categories(ctx context.Context, db *sql.DB) ([]Category, error) {
-	rows, err := db.QueryContext(ctx, "SELECT id, name, slug, COALESCE(parent_id, 0) FROM categories ORDER BY name")
+	rows, err := db.QueryContext(ctx, "SELECT id, name, slug, COALESCE(parent_id, 0), sort_order FROM categories ORDER BY sort_order ASC, name ASC")
 	if err != nil {
 		return nil, fmt.Errorf("list categories: %w", err)
 	}
@@ -532,7 +532,7 @@ func Categories(ctx context.Context, db *sql.DB) ([]Category, error) {
 	byID := make(map[int64]Category)
 	for rows.Next() {
 		var category Category
-		if err := rows.Scan(&category.ID, &category.Name, &category.Slug, &category.ParentID); err != nil {
+		if err := rows.Scan(&category.ID, &category.Name, &category.Slug, &category.ParentID, &category.SortOrder); err != nil {
 			return nil, fmt.Errorf("scan category: %w", err)
 		}
 		byID[category.ID] = category
@@ -545,12 +545,22 @@ func Categories(ctx context.Context, db *sql.DB) ([]Category, error) {
 		categories[index].Depth = categoryDepth(categories[index], byID)
 	}
 	sort.SliceStable(categories, func(i, j int) bool {
-		if categories[i].ParentID == categories[j].ParentID {
-			return strings.ToLower(categories[i].Name) < strings.ToLower(categories[j].Name)
-		}
-		return categoryPath(categories[i], byID) < categoryPath(categories[j], byID)
+		return compareCategories(categories[i], categories[j], byID)
 	})
 	return categories, nil
+}
+
+func compareCategories(a, b Category, byID map[int64]Category) bool {
+	if a.SortOrder != b.SortOrder {
+		if a.SortOrder > 0 && b.SortOrder > 0 {
+			return a.SortOrder < b.SortOrder
+		}
+		return a.SortOrder > 0
+	}
+	if a.ParentID == b.ParentID {
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	}
+	return categoryPath(a, byID) < categoryPath(b, byID)
 }
 
 func PublishedBySlug(ctx context.Context, db *sql.DB, slug string) (Item, error) {

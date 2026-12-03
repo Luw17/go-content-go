@@ -21,10 +21,11 @@ import (
 	"github.com/Luw17/go-content-go/internal/config"
 	"github.com/Luw17/go-content-go/internal/content"
 	"github.com/Luw17/go-content-go/internal/database"
+	"github.com/Luw17/go-content-go/internal/mcp"
 	"github.com/Luw17/go-content-go/internal/web"
 )
 
-var version = "2.1.0-dev"
+var version = "3.0.0-dev"
 
 func main() {
 	if err := runCLI(os.Args[1:], os.Stdout); err != nil {
@@ -49,6 +50,8 @@ func runCLI(args []string, stdout io.Writer) error {
 		return runResetPassword(args[1:], stdout)
 	case "disable-2fa":
 		return runDisable2FA(args[1:], stdout)
+	case "mcp":
+		return runMCP(args[1:], os.Stdin, stdout)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return nil
@@ -70,6 +73,7 @@ Usage:
   gcg backup [flags]                         Run an immediate SQLite hot backup and apply retention
   gcg reset-password --user <name> [flags]   Reset a user's password and revoke active sessions
   gcg disable-2fa --user <name> [flags]      Disable 2FA (TOTP and recovery codes) for a user
+  gcg mcp [flags]                            Start the embedded MCP server over stdio for AI agents
   gcg help                                   Show this help message
 
 Environment variables:
@@ -173,11 +177,21 @@ func runServe(args []string) error {
 		stop()
 		<-scheduledBackupsDone
 		<-scheduledPublishDone
+		if waiter, ok := handler.(interface{ WaitNotifications(context.Context) error }); ok {
+			if waitErr := waiter.WaitNotifications(shutdownCtx); waitErr != nil {
+				slog.Warn("timed out waiting for in-flight form notifications", "error", waitErr)
+			}
+		}
 		return fmt.Errorf("shut down HTTP server: %w", err)
 	}
 	stop()
 	<-scheduledBackupsDone
 	<-scheduledPublishDone
+	if waiter, ok := handler.(interface{ WaitNotifications(context.Context) error }); ok {
+		if waitErr := waiter.WaitNotifications(shutdownCtx); waitErr != nil {
+			slog.Warn("timed out waiting for in-flight form notifications", "error", waitErr)
+		}
+	}
 	if err := <-serverErrors; !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve HTTP: %w", err)
 	}
@@ -295,6 +309,35 @@ func runDisable2FA(args []string, stdout io.Writer) error {
 	}
 	_, err = fmt.Fprintf(stdout, "2FA disabled for %q (TOTP secret and recovery codes cleared).\n", user.Username)
 	return err
+}
+
+func runMCP(args []string, stdin io.Reader, stdout io.Writer) error {
+	fs := flag.NewFlagSet("gcg mcp", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dbFlag := fs.String("db", "", "SQLite database path")
+	envFileFlag := fs.String("env-file", "", "optional dotenv file path")
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("parse flags: %w", err)
+	}
+	cfg, err := loadAdminCLIConfig(*dbFlag, *envFileFlag)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	db, err := database.Open(ctx, cfg.DatabasePath)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		return fmt.Errorf("run database migrations: %w", err)
+	}
+	srv, err := mcp.NewServer(db, version)
+	if err != nil {
+		return fmt.Errorf("initialize MCP server: %w", err)
+	}
+	return srv.ServeStdio(ctx, stdin, stdout)
 }
 
 func loadAdminCLIConfig(dbFlag, envFileFlag string) (config.Config, error) {

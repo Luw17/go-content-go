@@ -159,12 +159,42 @@ func DeleteCategory(ctx context.Context, db *sql.DB, id int64) error {
 	return nil
 }
 
+// ReorderCategories persists the explicit display order (1-based sort_order) for categories.
+func ReorderCategories(ctx context.Context, db *sql.DB, ids []int64) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin category reorder: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	seen := make(map[int64]bool, len(ids))
+	position := 1
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE categories SET sort_order = ?, updated_at = ? WHERE id = ?",
+			position, now, id,
+		); err != nil {
+			return fmt.Errorf("update category %d order: %w", id, err)
+		}
+		position++
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit category reorder: %w", err)
+	}
+	return nil
+}
+
 // CategoriesWithParents returns all categories, each with their ParentIDs slice
 // and their legacy single ParentID (first parent, for backward compat).
 func CategoriesWithParents(ctx context.Context, db *sql.DB) ([]Category, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, name, slug, COALESCE(parent_id, 0)
-		FROM categories ORDER BY name
+		SELECT id, name, slug, COALESCE(parent_id, 0), sort_order
+		FROM categories ORDER BY sort_order ASC, name ASC
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list categories: %w", err)
@@ -174,7 +204,7 @@ func CategoriesWithParents(ctx context.Context, db *sql.DB) ([]Category, error) 
 	var cats []Category
 	for rows.Next() {
 		var c Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Slug, &c.ParentID); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Slug, &c.ParentID, &c.SortOrder); err != nil {
 			return nil, fmt.Errorf("scan category: %w", err)
 		}
 		cats = append(cats, c)
@@ -215,9 +245,7 @@ func CategoriesWithParents(ctx context.Context, db *sql.DB) ([]Category, error) 
 	}
 
 	sort.SliceStable(cats, func(i, j int) bool {
-		ai := categoryPath(cats[i], byID)
-		aj := categoryPath(cats[j], byID)
-		return ai < aj
+		return compareCategories(cats[i], cats[j], byID)
 	})
 	return cats, nil
 }
@@ -225,8 +253,8 @@ func CategoriesWithParents(ctx context.Context, db *sql.DB) ([]Category, error) 
 func categoryByID(ctx context.Context, db *sql.DB, id int64) (Category, error) {
 	var c Category
 	if err := db.QueryRowContext(ctx,
-		"SELECT id, name, slug, COALESCE(parent_id, 0) FROM categories WHERE id = ?", id,
-	).Scan(&c.ID, &c.Name, &c.Slug, &c.ParentID); err != nil {
+		"SELECT id, name, slug, COALESCE(parent_id, 0), sort_order FROM categories WHERE id = ?", id,
+	).Scan(&c.ID, &c.Name, &c.Slug, &c.ParentID, &c.SortOrder); err != nil {
 		if err == sql.ErrNoRows {
 			return Category{}, ErrNotFound
 		}

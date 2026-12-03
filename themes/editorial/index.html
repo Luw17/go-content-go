@@ -43,7 +43,7 @@
       <section class="post-list" aria-labelledby="latest-posts">
         <div class="section-heading">
           <span class="section-kicker">Do arquivo</span>
-          <h2 id="latest-posts">{{if .ArchiveTitle}}Publicações{{else}}{{.Site.HomePostsTitle}}{{end}}</h2>
+          <h2 id="latest-posts">{{if .IsSearch}}Resultados da busca{{else if .ArchiveTitle}}Publicações{{else}}{{.Site.HomePostsTitle}}{{end}}</h2>
         </div>
         {{if .Posts}}
           {{range $post := .Posts}}

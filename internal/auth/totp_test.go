@@ -69,9 +69,19 @@ func TestTOTPGenerationVerificationAndPersistence(t *testing.T) {
 	if !authed.TOTPEnabled {
 		t.Fatalf("expected TOTPEnabled=true after enabling 2FA")
 	}
+	// Replaying the exact activation code within the same 30s window must be rejected
 	ok, err := VerifyUserTOTP(ctx, db, admin.ID, code)
+	if err != nil || ok {
+		t.Fatalf("VerifyUserTOTP(activation replay) = (%v, %v), want (false, nil)", ok, err)
+	}
+	// A code from the next 30s step succeeds
+	nextCode, err := TOTPCode(secret, now.Add(30*time.Second))
+	if err != nil {
+		t.Fatalf("TOTPCode(next) error = %v", err)
+	}
+	ok, err = verifyUserTOTPAt(ctx, db, admin.ID, nextCode, now.Add(30*time.Second))
 	if err != nil || !ok {
-		t.Fatalf("VerifyUserTOTP() = (%v, %v), want (true, nil)", ok, err)
+		t.Fatalf("verifyUserTOTPAt(next) = (%v, %v), want (true, nil)", ok, err)
 	}
 
 	if err := DisableTOTP(ctx, db, admin.ID); err != nil {
@@ -113,17 +123,12 @@ func TestTOTPReplayProtectionAndRecoveryCodes(t *testing.T) {
 		t.Fatalf("EnableTOTP() error = %v", err)
 	}
 
-	// First verification succeeds
+	// Replaying the activation code immediately must be rejected
 	ok, err := verifyUserTOTPAt(ctx, db, admin.ID, codeNow, baseTime)
-	if err != nil || !ok {
-		t.Fatalf("first verifyUserTOTPAt() = (%v, %v), want (true, nil)", ok, err)
-	}
-	// Replay of the exact same code within the same window must be rejected
-	ok, err = verifyUserTOTPAt(ctx, db, admin.ID, codeNow, baseTime.Add(5*time.Second))
 	if err != nil || ok {
-		t.Fatalf("replay verifyUserTOTPAt() = (%v, %v), want (false, nil)", ok, err)
+		t.Fatalf("activation replay verifyUserTOTPAt() = (%v, %v), want (false, nil)", ok, err)
 	}
-	// Next 30s step code succeeds
+	// Next 30s step code succeeds on first use
 	nextTime := baseTime.Add(30 * time.Second)
 	codeNext, err := TOTPCode(secret, nextTime)
 	if err != nil {
@@ -132,6 +137,11 @@ func TestTOTPReplayProtectionAndRecoveryCodes(t *testing.T) {
 	ok, err = verifyUserTOTPAt(ctx, db, admin.ID, codeNext, nextTime)
 	if err != nil || !ok {
 		t.Fatalf("next step verifyUserTOTPAt() = (%v, %v), want (true, nil)", ok, err)
+	}
+	// Replay of that code within the same window must be rejected
+	ok, err = verifyUserTOTPAt(ctx, db, admin.ID, codeNext, nextTime.Add(5*time.Second))
+	if err != nil || ok {
+		t.Fatalf("replay verifyUserTOTPAt() = (%v, %v), want (false, nil)", ok, err)
 	}
 
 	// Recovery codes: generate, consume once, reject replay, and clear on disable

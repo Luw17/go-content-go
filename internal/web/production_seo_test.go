@@ -371,7 +371,12 @@ func TestTOTPHardeningNoStep1PenaltyReplayAndRecoveryCodes(t *testing.T) {
 	rest := secBody[idx+len(secretMarker):]
 	secret := rest[:strings.Index(rest, `"`)]
 
-	code, err := auth.TOTPCode(secret, time.Now())
+	now := time.Now()
+	code, err := auth.TOTPCode(secret, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextCode, err := auth.TOTPCode(secret, now.Add(30*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,12 +426,28 @@ func TestTOTPHardeningNoStep1PenaltyReplayAndRecoveryCodes(t *testing.T) {
 		}
 	}
 
-	// 3. Login with valid TOTP code succeeds on first use
-	firstLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
+	// 3a. Replaying the activation TOTP code immediately must fail (401)
+	activationReplay := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
 		"csrf_token": {loginToken},
 		"username":   {"totp_admin"},
 		"password":   {"strong-password-123"},
 		"totp_code":  {code},
+	}.Encode()))
+	activationReplay.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	activationReplay.RemoteAddr = "198.51.100.54:12345"
+	activationReplay.AddCookie(loginCSRF)
+	activationReplayRec := httptest.NewRecorder()
+	h.ServeHTTP(activationReplayRec, activationReplay)
+	if activationReplayRec.Code != http.StatusUnauthorized {
+		t.Fatalf("replayed activation TOTP login = %d, want 401", activationReplayRec.Code)
+	}
+
+	// 3b. Login with valid next-step TOTP code succeeds on first use
+	firstLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
+		"csrf_token": {loginToken},
+		"username":   {"totp_admin"},
+		"password":   {"strong-password-123"},
+		"totp_code":  {nextCode},
 	}.Encode()))
 	firstLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	firstLogin.RemoteAddr = "198.51.100.51:12345"
@@ -442,7 +463,7 @@ func TestTOTPHardeningNoStep1PenaltyReplayAndRecoveryCodes(t *testing.T) {
 		"csrf_token": {loginToken},
 		"username":   {"totp_admin"},
 		"password":   {"strong-password-123"},
-		"totp_code":  {code},
+		"totp_code":  {nextCode},
 	}.Encode()))
 	replayLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	replayLogin.RemoteAddr = "198.51.100.52:12345"

@@ -17,6 +17,7 @@ import (
 	"github.com/Luw17/go-content-go/internal/database"
 	"github.com/Luw17/go-content-go/internal/media"
 	"github.com/Luw17/go-content-go/internal/siteconfig"
+	"github.com/Luw17/go-content-go/internal/webhooks"
 )
 
 func (h *handler) userList(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +118,7 @@ func (h *handler) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	auditFindings := config.AuditPermissions(h.auditTargets())
 	apiKeys, _ := auth.ListAPIKeys(r.Context(), h.db)
+	hookList, _ := webhooks.List(r.Context(), h.db)
 	var newAPIKey string
 	if sessToken, err := sessionToken(r); err == nil {
 		newAPIKey = h.consumeAPIKeyFlash(sessToken)
@@ -124,7 +126,7 @@ func (h *handler) settings(w http.ResponseWriter, r *http.Request) {
 	page := adminPage{
 		Mode: "settings", Title: "Configurações", Username: user.Username, Role: user.Role, CSRFToken: token,
 		SiteSettings: settings, Items: pages, MediaItems: mediaItems, PermissionFindings: auditFindings,
-		APIKeys: apiKeys, NewAPIKey: newAPIKey,
+		APIKeys: apiKeys, NewAPIKey: newAPIKey, Webhooks: hookList,
 	}
 	if r.URL.Query().Get("backup") == "created" {
 		page.Notice = "Backup criado em backups/."
@@ -136,6 +138,12 @@ func (h *handler) settings(w http.ResponseWriter, r *http.Request) {
 		page.Notice = "Chave de API criada. Copie agora — ela não será exibida novamente."
 	} else if r.URL.Query().Get("apikey") == "deleted" {
 		page.Notice = "Chave de API revogada."
+	} else if r.URL.Query().Get("webhook") == "created" {
+		page.Notice = "Webhook de conteúdo cadastrado."
+	} else if r.URL.Query().Get("webhook") == "toggled" {
+		page.Notice = "Status do webhook atualizado."
+	} else if r.URL.Query().Get("webhook") == "deleted" {
+		page.Notice = "Webhook removido."
 	} else if r.URL.Query().Get("permissions") == "fixed" {
 		page.Notice = "Permissões dos diretórios ajustadas com segurança."
 	} else if r.URL.Query().Get("error") == "permissions" {
@@ -227,7 +235,14 @@ func (h *handler) saveSiteSettings(w http.ResponseWriter, r *http.Request) {
 		SMTPPass:               smtpPass,
 		SMTPFrom:               r.FormValue("smtp_from"),
 	}
-	if _, hasNotifFields := r.PostForm["form_webhook_url"]; !hasNotifFields {
+	hasNotifFields := false
+	for _, key := range []string{"form_webhook_url", "form_notify_email", "smtp_host", "smtp_port", "smtp_user", "smtp_pass", "smtp_from", "clear_smtp_pass"} {
+		if _, ok := r.PostForm[key]; ok {
+			hasNotifFields = true
+			break
+		}
+	}
+	if !hasNotifFields {
 		settings.FormWebhookURL = existingSettings.FormWebhookURL
 		settings.FormNotifyEmail = existingSettings.FormNotifyEmail
 		settings.SMTPHost = existingSettings.SMTPHost
@@ -597,4 +612,71 @@ func (h *handler) consumeAPIKeyFlash(sessionKey string) string {
 	delete(h.apiKeyFlash, sessionKey)
 	h.apiKeyFlashMu.Unlock()
 	return val
+}
+
+func (h *handler) createWebhook(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	if err := parseForm(w, r); err != nil || !validCSRFToken(r) {
+		http.Error(w, "invalid form submission", http.StatusForbidden)
+		return
+	}
+	_, err := webhooks.Create(
+		r.Context(), h.db,
+		r.FormValue("webhook_name"),
+		r.FormValue("webhook_url"),
+		r.FormValue("webhook_secret"),
+		r.FormValue("webhook_events"),
+	)
+	if errors.Is(err, webhooks.ErrInvalidWebhook) {
+		http.Redirect(w, r, "/admin/settings?error=invalid", http.StatusSeeOther)
+		return
+	}
+	if err != nil {
+		log.Printf("create webhook: %v", err)
+		http.Error(w, "failed to create webhook", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/admin/settings?webhook=created", http.StatusSeeOther)
+}
+
+func (h *handler) toggleWebhook(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if err := webhooks.Toggle(r.Context(), h.db, id); errors.Is(err, webhooks.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		log.Printf("toggle webhook %d: %v", id, err)
+		http.Error(w, "failed to update webhook", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/admin/settings?webhook=toggled", http.StatusSeeOther)
+}
+
+func (h *handler) deleteWebhook(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if err := webhooks.Delete(r.Context(), h.db, id); errors.Is(err, webhooks.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		log.Printf("delete webhook %d: %v", id, err)
+		http.Error(w, "failed to delete webhook", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/admin/settings?webhook=deleted", http.StatusSeeOther)
 }

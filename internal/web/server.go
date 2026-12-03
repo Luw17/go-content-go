@@ -64,6 +64,7 @@ type handler struct {
 	recoveryFlash   map[string][]string
 	apiKeyFlashMu   sync.Mutex
 	apiKeyFlash     map[string]string
+	notifyWG        sync.WaitGroup
 }
 
 type Options struct {
@@ -350,6 +351,9 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 	mux.HandleFunc("POST /admin/settings/save", h.saveSiteSettings)
 	mux.HandleFunc("POST /admin/settings/api-keys", h.createAPIKey)
 	mux.HandleFunc("POST /admin/settings/api-keys/{id}/delete", h.deleteAPIKey)
+	mux.HandleFunc("POST /admin/settings/webhooks", h.createWebhook)
+	mux.HandleFunc("POST /admin/settings/webhooks/{id}/toggle", h.toggleWebhook)
+	mux.HandleFunc("POST /admin/settings/webhooks/{id}/delete", h.deleteWebhook)
 	mux.HandleFunc("POST /admin/settings/backup", h.createBackup)
 	mux.HandleFunc("POST /admin/settings/optimize", h.optimizeDatabase)
 	mux.HandleFunc("GET /admin/settings/backup/download", h.downloadBackup)
@@ -374,12 +378,22 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 	mux.HandleFunc("POST /admin/media/{id}/delete", h.deleteMedia)
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/v1/posts", h.apiPosts)
+	api.HandleFunc("POST /api/v1/posts", h.apiCreatePost)
 	api.HandleFunc("GET /api/v1/posts/{slug}", h.apiPost)
+	api.HandleFunc("PUT /api/v1/posts/{slug}", h.apiUpdatePost)
+	api.HandleFunc("DELETE /api/v1/posts/{slug}", h.apiDeletePost)
 	api.HandleFunc("GET /api/v1/pages", h.apiPages)
+	api.HandleFunc("POST /api/v1/pages", h.apiCreatePage)
 	api.HandleFunc("GET /api/v1/pages/{slug}", h.apiPage)
+	api.HandleFunc("PUT /api/v1/pages/{slug}", h.apiUpdatePage)
+	api.HandleFunc("DELETE /api/v1/pages/{slug}", h.apiDeletePage)
 	api.HandleFunc("GET /api/v1/categories", h.apiCategories)
+	api.HandleFunc("POST /api/v1/categories", h.apiCreateCategory)
+	api.HandleFunc("GET /api/v1/search", h.apiSearch)
 	api.HandleFunc("GET /api/v1/menus/{location}", h.apiMenuByLocation)
 	api.HandleFunc("GET /api/v1/site", h.apiSiteInfo)
+	api.HandleFunc("GET /api/v1/openapi.json", h.apiOpenAPISpec)
+	api.HandleFunc("GET /api/v1/docs", h.apiDocs)
 	api.HandleFunc("/", h.apiNotFound)
 	apiWithLimit := apiLimiter.MiddlewareWithIP("api", h.clientAddress, responseCache.Middleware(api))
 	mux.Handle("/api/v1/", publicAPICORS(apiWithLimit))
@@ -396,6 +410,10 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 			h.publicRobots(w, r)
 		case r.URL.Path == "/rss.xml":
 			h.publicRSS(w, r)
+		case r.URL.Path == "/llms.txt":
+			h.publicLLMsTxt(w, r, false)
+		case r.URL.Path == "/llms-full.txt":
+			h.publicLLMsTxt(w, r, true)
 		case r.URL.Path == "/favicon.ico":
 			h.publicFavicon(w, r)
 		case r.URL.Path == "/search":
@@ -428,20 +446,44 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 		adminHandler.ServeHTTP(w, r)
 	})
 	return &serverHandler{
-		Handler:    h.securityHeaders(gzipMiddleware(securedHandler)),
-		clearCache: responseCache.Clear,
+		Handler:           h.securityHeaders(gzipMiddleware(securedHandler)),
+		clearCache:        responseCache.Clear,
+		waitNotifications: h.waitNotifications,
 	}, nil
 }
 
 type serverHandler struct {
 	http.Handler
-	clearCache func()
+	clearCache        func()
+	waitNotifications func(context.Context) error
 }
 
 // ClearCache invalidates all cached public responses (used by background tasks such as scheduled publishing).
 func (s *serverHandler) ClearCache() {
 	if s.clearCache != nil {
 		s.clearCache()
+	}
+}
+
+// WaitNotifications blocks until in-flight form notification goroutines finish or ctx expires.
+func (s *serverHandler) WaitNotifications(ctx context.Context) error {
+	if s.waitNotifications != nil {
+		return s.waitNotifications(ctx)
+	}
+	return nil
+}
+
+func (h *handler) waitNotifications(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		h.notifyWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -914,11 +956,19 @@ func issueCSRFToken(w http.ResponseWriter, r *http.Request) (string, error) {
 
 func validCSRFToken(r *http.Request) bool {
 	cookie, err := r.Cookie(csrfCookieName)
-	values := r.PostForm["csrf_token"]
-	if err != nil || len(values) != 1 || cookie.Value == "" {
+	if err != nil || cookie.Value == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(values[0])) == 1
+	if values := r.PostForm["csrf_token"]; len(values) > 0 {
+		if len(values) != 1 || values[0] == "" {
+			return false
+		}
+		return subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(values[0])) == 1
+	}
+	if headerToken := strings.TrimSpace(r.Header.Get("X-CSRF-Token")); headerToken != "" {
+		return subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(headerToken)) == 1
+	}
+	return false
 }
 
 func sessionToken(r *http.Request) (string, error) {

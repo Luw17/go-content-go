@@ -1756,6 +1756,20 @@
   padding: 0.45rem 0.65rem;
 }
 
+.admin-body select {
+  padding-right: 2.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.welcome-card > select {
+  display: block;
+  width: min(100%, 28rem);
+  max-width: 100%;
+  margin: 0.5rem 0 1.5rem;
+}
+
 .admin-body input[type="checkbox"] {
   width: 1rem;
   height: 1rem;

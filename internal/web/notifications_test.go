@@ -5,15 +5,18 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Luw17/go-content-go/internal/auth"
 	"github.com/Luw17/go-content-go/internal/builder"
+	"github.com/Luw17/go-content-go/internal/siteconfig"
 	embeddedweb "github.com/Luw17/go-content-go/web"
 )
 
@@ -244,5 +247,90 @@ func TestSendFormWebhookDeliveryAndErrorHandling(t *testing.T) {
 	}
 	if err := sendFormWebhook(ctx, srv.URL+"/fail", sub); err == nil {
 		t.Fatalf("sendFormWebhook(/fail) expected error on HTTP 502")
+	}
+}
+
+func TestBuildFormSMTPMessageEncodesSubjectRFC2047(t *testing.T) {
+	msg := buildFormSMTPMessage("noreply@example.com", "admin@example.com", builder.FormSubmission{
+		FormID:      "contato",
+		PagePath:    "/contato",
+		SenderName:  "João",
+		SenderEmail: "joao@example.com",
+		Message:     "Olá!",
+	})
+	var subjectLine string
+	for _, line := range strings.Split(msg, "\r\n") {
+		if strings.HasPrefix(line, "Subject: ") {
+			subjectLine = strings.TrimPrefix(line, "Subject: ")
+			break
+		}
+	}
+	if subjectLine == "" {
+		t.Fatalf("SMTP message missing Subject header: %q", msg)
+	}
+	for i := 0; i < len(subjectLine); i++ {
+		if subjectLine[i] > 127 {
+			t.Fatalf("SMTP Subject header contains raw non-ASCII byte: %q", subjectLine)
+		}
+	}
+	if !strings.Contains(subjectLine, "=?utf-8?q?") {
+		t.Fatalf("SMTP Subject header is not RFC 2047 Q-encoded: %q", subjectLine)
+	}
+	decoded, err := (&mime.WordDecoder{}).DecodeHeader(subjectLine)
+	if err != nil {
+		t.Fatalf("DecodeHeader(%q) error = %v", subjectLine, err)
+	}
+	if decoded != "Novo envio no formulário contato" {
+		t.Fatalf("decoded Subject = %q, want %q", decoded, "Novo envio no formulário contato")
+	}
+}
+
+func TestSaveSiteSettingsPreservesSMTPWithoutWebhookField(t *testing.T) {
+	ctx := context.Background()
+	db := newTestDB(t)
+	admin, err := auth.CreateInitialAdmin(ctx, db, "smtp_admin", "a-very-secure-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, exp, err := auth.CreateSession(ctx, db, admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionCookie := &http.Cookie{Name: sessionCookieName, Value: tok, Path: "/", Expires: exp}
+	h, err := NewHandler(db, Options{
+		UploadDir: t.TempDir(),
+		ThemeDir:  t.TempDir(),
+		PluginDir: t.TempDir(),
+		BackupDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	settingsPage := getWithCookies(h, "/admin/settings", sessionCookie)
+	csrfCookie := cookieNamed(t, settingsPage, csrfCookieName)
+	csrf := csrfFromBody(t, settingsPage.Body.String())
+
+	// Omit form_webhook_url, but submit smtp_host and form_notify_email
+	saveResp := postForm(h, "/admin/settings/save", url.Values{
+		"csrf_token":        {csrf},
+		"site_title":        {"Meu Site"},
+		"home_intro_title":  {"Bem-vindo"},
+		"home_posts_title":  {"Publicações recentes"},
+		"show_on_front":     {siteconfig.FrontPosts},
+		"form_notify_email": {"alerts@example.com"},
+		"smtp_host":         {"smtp.example.com"},
+		"smtp_port":         {"587"},
+	}, sessionCookie, csrfCookie)
+	if saveResp.Code != http.StatusSeeOther || !strings.Contains(saveResp.Header().Get("Location"), "saved=1") {
+		t.Fatalf("POST /admin/settings/save = %d (%s)", saveResp.Code, saveResp.Header().Get("Location"))
+	}
+
+	loaded, err := siteconfig.Load(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.SMTPHost != "smtp.example.com" || loaded.FormNotifyEmail != "alerts@example.com" || loaded.SMTPPort != "587" {
+		t.Fatalf("SMTP settings were discarded when form_webhook_url was omitted: %+v", loaded)
 	}
 }

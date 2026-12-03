@@ -24,6 +24,7 @@ import (
 	"github.com/Luw17/go-content-go/internal/redirects"
 	"github.com/Luw17/go-content-go/internal/seo"
 	"github.com/Luw17/go-content-go/internal/siteconfig"
+	"github.com/Luw17/go-content-go/internal/webhooks"
 	themeengine "github.com/Luw17/go-content-go/themes"
 	"github.com/microcosm-cc/bluemonday"
 )
@@ -84,6 +85,7 @@ type adminPage struct {
 	Revisions              []content.Revision
 	APIKeys                []auth.APIKey
 	NewAPIKey              string
+	Webhooks               []webhooks.Webhook
 	FilterQuery            string
 	FilterStatus           string
 	AdminPagination        *publicPagination
@@ -98,7 +100,10 @@ type publicItem struct {
 	TagLinks             []content.Tag
 }
 
-var publicHTMLTagPattern = regexp.MustCompile(`<[^>]*>`)
+var (
+	publicBlockHTMLTagPattern = regexp.MustCompile(`(?i)</?(?:p|br|li|h[1-6]|div|blockquote|pre|tr|td|th|ul|ol|hr|section|article|header|footer|table|thead|tbody)\b[^>]*>`)
+	publicHTMLTagPattern      = regexp.MustCompile(`<[^>]*>`)
+)
 
 type publicPagination struct {
 	Page       int
@@ -314,6 +319,12 @@ func (h *handler) editForm(w http.ResponseWriter, r *http.Request, contentType s
 	if id > 0 {
 		revisions, _ = content.ListRevisions(r.Context(), h.db, id, 20)
 	}
+	var markdownPreview template.HTML
+	if item.Content != "" {
+		if renderedPreview, renderErr := content.RenderMarkdown(item.Content); renderErr == nil {
+			markdownPreview = template.HTML(renderedPreview)
+		}
+	}
 	page := adminPage{
 		Mode:               "form",
 		Title:              label,
@@ -326,6 +337,7 @@ func (h *handler) editForm(w http.ResponseWriter, r *http.Request, contentType s
 		Categories:         categories,
 		SelectedCategories: selected,
 		TagInput:           strings.Join(item.Tags, ", "),
+		MarkdownPreview:    markdownPreview,
 		Layouts:            layouts,
 		Revisions:          revisions,
 	}
@@ -476,6 +488,7 @@ func (h *handler) saveContent(w http.ResponseWriter, r *http.Request, contentTyp
 			"type": item.Type, "status": item.Status,
 		})
 	}
+	h.emitContentSaveWebhook(item, hasPrevious, previousItem)
 	redirectURL := "/admin/posts?saved=1"
 	if item.Type == content.TypePage {
 		redirectURL = "/admin/pages?saved=1"
@@ -635,6 +648,13 @@ func (h *handler) changeContentStatus(w http.ResponseWriter, r *http.Request) {
 		h.contentActionError(w, r, err)
 		return
 	}
+	if updated, getErr := content.Get(r.Context(), h.db, id, contentType); getErr == nil {
+		if status == content.StatusPublished {
+			h.emitContentEventWebhook(webhookEventFor(contentType, "published"), updated)
+		} else {
+			h.emitContentEventWebhook(webhookEventFor(contentType, "updated"), updated)
+		}
+	}
 	h.finishContentAction(w, r, contentType, false)
 }
 
@@ -660,9 +680,13 @@ func (h *handler) trashContent(w http.ResponseWriter, r *http.Request) {
 	if !h.canAccessContent(w, r, user, id, contentType) {
 		return
 	}
+	existing, existingErr := content.Get(r.Context(), h.db, id, contentType)
 	if err := content.Trash(r.Context(), h.db, id, contentType); err != nil {
 		h.contentActionError(w, r, err)
 		return
+	}
+	if existingErr == nil {
+		h.emitContentEventWebhook(webhookEventFor(contentType, "deleted"), existing)
 	}
 	h.finishContentAction(w, r, contentType, false)
 }
@@ -718,11 +742,50 @@ func (h *handler) deleteContent(w http.ResponseWriter, r *http.Request) {
 	if !h.canAccessContent(w, r, user, id, contentType) {
 		return
 	}
+	existing, existingErr := content.Get(r.Context(), h.db, id, contentType)
 	if err := content.Delete(r.Context(), h.db, id, contentType); err != nil {
 		h.contentActionError(w, r, err)
 		return
 	}
+	if existingErr == nil {
+		h.emitContentEventWebhook(webhookEventFor(contentType, "deleted"), existing)
+	}
 	h.finishContentAction(w, r, contentType, true)
+}
+
+func webhookEventFor(contentType, action string) string {
+	prefix := "post"
+	if contentType == content.TypePage {
+		prefix = "page"
+	}
+	return prefix + "." + action
+}
+
+func (h *handler) emitContentSaveWebhook(item content.Item, hasPrevious bool, previous content.Item) {
+	if item.Status == content.StatusPublished && (!hasPrevious || previous.Status != content.StatusPublished) {
+		h.emitContentEventWebhook(webhookEventFor(item.Type, "published"), item)
+		return
+	}
+	h.emitContentEventWebhook(webhookEventFor(item.Type, "updated"), item)
+}
+
+func (h *handler) emitContentEventWebhook(event string, item content.Item) {
+	payload := map[string]any{
+		"id":           item.ID,
+		"type":         item.Type,
+		"title":        item.Title,
+		"slug":         item.Slug,
+		"status":       item.Status,
+		"published_at": item.PublishedAt,
+		"updated_at":   item.UpdatedAt,
+	}
+	h.notifyWG.Add(1)
+	go func() {
+		defer h.notifyWG.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		webhooks.Dispatch(ctx, h.db, event, payload)
+	}()
 }
 
 func (h *handler) finishContentAction(w http.ResponseWriter, r *http.Request, contentType string, trashed bool) {
@@ -1260,7 +1323,9 @@ func (h *handler) publicContent(w http.ResponseWriter, r *http.Request) {
 }
 
 func newPublicItem(item content.Item, rendered string) publicItem {
-	plainText := stdhtml.UnescapeString(publicHTMLTagPattern.ReplaceAllString(rendered, " "))
+	plainText := publicBlockHTMLTagPattern.ReplaceAllString(rendered, " ")
+	plainText = publicHTMLTagPattern.ReplaceAllString(plainText, "")
+	plainText = stdhtml.UnescapeString(plainText)
 	plainText = strings.Join(strings.Fields(plainText), " ")
 	readingMinutes := content.ReadingTimeMinutes(plainText)
 	summary := plainText

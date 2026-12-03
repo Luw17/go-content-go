@@ -56,6 +56,8 @@ func TestMigrateCreatesCoreTablesAndIsIdempotent(t *testing.T) {
 		"migrations/012_totp_hardening.sql",
 		"migrations/013_redirects_and_fts.sql",
 		"migrations/014_editorial_and_api_keys.sql",
+		"migrations/015_category_order.sql",
+		"migrations/016_webhooks.sql",
 	}; !reflect.DeepEqual(names, want) {
 		t.Errorf("MigrationNames() = %v, want %v", names, want)
 	}

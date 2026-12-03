@@ -67,6 +67,9 @@ func TestMenusAndPublicRendering(t *testing.T) {
 		t.Fatal(err)
 	}
 	rendered := string(html)
+	if !strings.Contains(rendered, `aria-label="Navegação principal"`) {
+		t.Fatalf("primary menu missing localized aria-label: %s", rendered)
+	}
 	if !strings.Contains(rendered, `href="/`+page.Slug+`"`) ||
 		!strings.Contains(rendered, `About &lt;script&gt;`) ||
 		!strings.Contains(rendered, `href="https://example.test/a?x=1&amp;y=2"`) ||
@@ -108,6 +111,16 @@ func TestMenuValidationAndDeletion(t *testing.T) {
 	}
 	if err := store.AddLink(ctx, menu.ID, "Bad", "//evil.test"); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("protocol-relative link error = %v", err)
+	}
+	if err := store.AddLink(ctx, menu.ID, "Privacidade", "/privacidade"); err != nil {
+		t.Fatal(err)
+	}
+	footerHTML, err := store.RenderHTML(ctx, LocationFooter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(footerHTML), `aria-label="Navegação do rodapé"`) {
+		t.Fatalf("footer menu missing localized aria-label: %s", footerHTML)
 	}
 	if err := store.DeleteMenu(ctx, menu.ID); err != nil {
 		t.Fatal(err)

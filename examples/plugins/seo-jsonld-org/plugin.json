@@ -1,0 +1,13 @@
+{
+  "id": "seo-jsonld-org",
+  "name": "SEO Organization JSON-LD",
+  "version": "1.0.0",
+  "description": "Injects schema.org Organization structured data into <head> using plugin settings.",
+  "author": "Go Content Go!",
+  "main_file": "main.lua",
+  "hooks": [
+    "head:inject_jsonld",
+    "admin:menu_register",
+    "admin:page_register"
+  ]
+}

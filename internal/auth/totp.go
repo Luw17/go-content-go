@@ -115,14 +115,18 @@ func VerifyTOTPWithStep(secret, code string, now time.Time) (int64, bool) {
 // EnableTOTP verifies the user's code against the pending secret and activates 2FA.
 func EnableTOTP(ctx context.Context, db *sql.DB, userID int64, secret, code string) error {
 	secret = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(secret), " ", ""))
-	if userID <= 0 || !VerifyTOTP(secret, code, time.Now()) {
+	if userID <= 0 {
+		return ErrInvalidTOTP
+	}
+	step, ok := VerifyTOTPWithStep(secret, code, time.Now())
+	if !ok {
 		return ErrInvalidTOTP
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := db.ExecContext(ctx, `
-		UPDATE users SET totp_secret = ?, totp_enabled = 1, totp_last_step = -1, updated_at = ?
+		UPDATE users SET totp_secret = ?, totp_enabled = 1, totp_last_step = ?, updated_at = ?
 		WHERE id = ?
-	`, secret, now, userID)
+	`, secret, step, now, userID)
 	if err != nil {
 		return fmt.Errorf("enable TOTP: %w", err)
 	}

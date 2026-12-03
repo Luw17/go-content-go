@@ -300,6 +300,117 @@ func (h *handler) publicFavicon(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *handler) publicLLMsTxt(w http.ResponseWriter, r *http.Request, full bool) {
+	settings, err := siteconfig.Load(r.Context(), h.db)
+	if err != nil {
+		log.Printf("load site settings for llms.txt: %v", err)
+		http.Error(w, "failed to build llms.txt", http.StatusInternalServerError)
+		return
+	}
+	baseURL := h.publicBaseURL(settings, r)
+	var b strings.Builder
+	title := settings.Title
+	if title == "" {
+		title = "Go Content Go!"
+	}
+	b.WriteString("# " + title + "\n\n")
+	desc := settings.SEODefaultDescription
+	if desc == "" {
+		desc = settings.Tagline
+	}
+	if desc != "" {
+		b.WriteString("> " + desc + "\n\n")
+	}
+
+	if settings.SEORobotsIndexing == siteconfig.RobotsNoindex {
+		b.WriteString("Indexing is currently disabled for this site.\n")
+	} else {
+		items, err := content.PublishedIndexable(r.Context(), h.db)
+		if err != nil {
+			log.Printf("load indexable content for llms.txt: %v", err)
+			http.Error(w, "failed to build llms.txt", http.StatusInternalServerError)
+			return
+		}
+		var pages, posts []content.Item
+		for _, item := range items {
+			if item.Type == content.TypePage {
+				pages = append(pages, item)
+			} else {
+				posts = append(posts, item)
+			}
+		}
+
+		if len(pages) > 0 {
+			b.WriteString("## Pages\n\n")
+			for _, page := range pages {
+				line := "- [" + page.Title + "](" + baseURL + "/" + page.Slug + ")"
+				summary := strings.TrimSpace(page.SEODescription)
+				if summary != "" {
+					line += ": " + summary
+				}
+				b.WriteString(line + "\n")
+			}
+			b.WriteString("\n")
+		}
+
+		if len(posts) > 0 {
+			b.WriteString("## Posts\n\n")
+			for _, post := range posts {
+				line := "- [" + post.Title + "](" + baseURL + "/" + post.Slug + ")"
+				summary := strings.TrimSpace(post.SEODescription)
+				if summary != "" {
+					line += ": " + summary
+				}
+				b.WriteString(line + "\n")
+			}
+			b.WriteString("\n")
+		}
+
+		cats, err := content.Categories(r.Context(), h.db)
+		if err == nil && len(cats) > 0 {
+			b.WriteString("## Categories\n\n")
+			for _, cat := range cats {
+				b.WriteString("- [" + cat.Name + "](" + baseURL + "/categoria/" + cat.Slug + ")\n")
+			}
+			b.WriteString("\n")
+		}
+
+		b.WriteString("## Feeds & API\n\n")
+		b.WriteString("- [Sitemap](" + baseURL + "/sitemap.xml)\n")
+		b.WriteString("- [RSS Feed](" + baseURL + "/rss.xml)\n")
+		b.WriteString("- [OpenAPI 3.1 Spec](" + baseURL + "/api/v1/openapi.json)\n")
+		if !full {
+			b.WriteString("- [Full Markdown Index](" + baseURL + "/llms-full.txt)\n")
+		}
+
+		if full && len(items) > 0 {
+			b.WriteString("\n---\n\n## Full Content\n\n")
+			for _, item := range items {
+				fullItem, getErr := content.PublishedBySlugAndType(r.Context(), h.db, item.Slug, item.Type)
+				if getErr != nil {
+					continue
+				}
+				b.WriteString("### " + fullItem.Title + "\n\n")
+				b.WriteString("- URL: " + baseURL + "/" + fullItem.Slug + "\n")
+				b.WriteString("- Type: " + fullItem.Type + "\n")
+				if fullItem.PublishedAt != "" {
+					b.WriteString("- Published: " + fullItem.PublishedAt + "\n")
+				}
+				b.WriteString("\n" + strings.TrimSpace(fullItem.Content) + "\n\n---\n\n")
+			}
+		}
+	}
+
+	payload := []byte(b.String())
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(payload)
+	}
+}
+
 func parseSitemapTime(primary, fallback string) (time.Time, bool) {
 	for _, raw := range []string{primary, fallback} {
 		raw = strings.TrimSpace(raw)

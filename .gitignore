@@ -32,6 +32,7 @@ go.work.sum
 /data/
 /uploads/
 /backups/
+/dist/
 
 # Runtime plugins stay local; keep the plugin engine under internal/plugins tracked.
 /plugins/

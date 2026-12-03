@@ -290,7 +290,14 @@ func (s *Store) RenderHTML(ctx context.Context, location string) (template.HTML,
 	if links.Len() == 0 {
 		return "", nil
 	}
-	return template.HTML(`<nav aria-label="Navegação ` + template.HTMLEscapeString(location) + `">` + links.String() + `</nav>`), nil
+	ariaLabel := "Navegação " + location
+	switch location {
+	case LocationPrimary:
+		ariaLabel = "Navegação principal"
+	case LocationFooter:
+		ariaLabel = "Navegação do rodapé"
+	}
+	return template.HTML(`<nav aria-label="` + template.HTMLEscapeString(ariaLabel) + `">` + links.String() + `</nav>`), nil
 }
 
 func validURL(raw string) bool {

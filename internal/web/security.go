@@ -71,13 +71,17 @@ func (h *handler) csrfMiddleware(next http.Handler) http.Handler {
 			}
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, adminRequestBodyLimit(r.URL.Path, h.media.MaxSize()))
+		contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
 		var err error
-		if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
+		switch {
+		case strings.HasPrefix(contentType, "multipart/form-data"):
 			err = r.ParseMultipartForm(multipartMemoryLimit)
 			if r.MultipartForm != nil {
 				defer removeMultipartTempFiles(r)
 			}
-		} else {
+		case strings.HasPrefix(contentType, "application/json"):
+			// Preserve r.Body for json.NewDecoder; CSRF token must arrive via X-CSRF-Token header.
+		default:
 			err = r.ParseForm()
 		}
 		if err != nil {

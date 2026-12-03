@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -199,9 +200,7 @@ func sendFormSMTP(ctx context.Context, settings siteconfig.Settings, sub builder
 	if host == "" || to == "" {
 		return errors.New("SMTP host and recipient are required")
 	}
-	subject := sanitizeEmailHeader("Novo envio no formulário " + sub.FormID)
-	body := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nPágina: %s\nNome: %s\nE-mail: %s\n\nMensagem:\n%s\n",
-		from, to, subject, sanitizeEmailHeader(sub.PagePath), sanitizeEmailHeader(sub.SenderName), sanitizeEmailHeader(sub.SenderEmail), sub.Message)
+	body := buildFormSMTPMessage(from, to, sub)
 
 	addr := net.JoinHostPort(host, port)
 	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
@@ -252,6 +251,12 @@ func sendFormSMTP(ctx context.Context, settings siteconfig.Settings, sub builder
 		return err
 	}
 	return client.Quit()
+}
+
+func buildFormSMTPMessage(from, to string, sub builder.FormSubmission) string {
+	subject := mime.QEncoding.Encode("utf-8", sanitizeEmailHeader("Novo envio no formulário "+sub.FormID))
+	return fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nPágina: %s\nNome: %s\nE-mail: %s\n\nMensagem:\n%s\n",
+		from, to, subject, sanitizeEmailHeader(sub.PagePath), sanitizeEmailHeader(sub.SenderName), sanitizeEmailHeader(sub.SenderEmail), sub.Message)
 }
 
 func dialSMTP(ctx context.Context, addr, port string, tlsConfig *tls.Config) (net.Conn, bool, error) {

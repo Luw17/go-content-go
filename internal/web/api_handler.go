@@ -66,13 +66,39 @@ type apiPageList struct {
 	TotalPages int          `json:"total_pages"`
 }
 
+type apiSearchList struct {
+	Results    []apiContent `json:"results"`
+	Query      string       `json:"query"`
+	Page       int          `json:"page"`
+	Limit      int          `json:"limit"`
+	Total      int64        `json:"total"`
+	TotalPages int          `json:"total_pages"`
+}
+
 func (h *handler) apiPosts(w http.ResponseWriter, r *http.Request) {
 	page, limit, err := parsePagination(r)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_pagination", err.Error())
 		return
 	}
-	items, total, err := content.PublishedPage(r.Context(), h.db, page, limit)
+	categorySlug := strings.TrimSpace(r.URL.Query().Get("category"))
+	tagSlug := strings.TrimSpace(r.URL.Query().Get("tag"))
+	if categorySlug != "" && tagSlug != "" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_filter", "category and tag filters cannot be combined")
+		return
+	}
+	var (
+		items []content.Item
+		total int64
+	)
+	switch {
+	case categorySlug != "":
+		items, total, err = content.PublishedByCategoryPage(r.Context(), h.db, categorySlug, page, limit)
+	case tagSlug != "":
+		items, total, err = content.PublishedByTagPage(r.Context(), h.db, tagSlug, page, limit)
+	default:
+		items, total, err = content.PublishedPage(r.Context(), h.db, page, limit)
+	}
 	if err != nil {
 		slog.Error("list API posts", "error", err)
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "failed to load posts")
@@ -88,6 +114,37 @@ func (h *handler) apiPosts(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, apiPostList{
 		Posts:      posts,
+		Page:       page,
+		Limit:      limit,
+		Total:      total,
+		TotalPages: totalPages,
+	})
+}
+
+func (h *handler) apiSearch(w http.ResponseWriter, r *http.Request) {
+	page, limit, err := parsePagination(r)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_pagination", err.Error())
+		return
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	items, total, err := content.SearchPublishedPage(r.Context(), h.db, query, page, limit)
+	if err != nil {
+		slog.Error("search API content", "error", err)
+		writeAPIError(w, http.StatusInternalServerError, "internal_error", "failed to search content")
+		return
+	}
+	results := make([]apiContent, 0, len(items))
+	for _, item := range items {
+		results = append(results, apiContentFrom(item))
+	}
+	totalPages := 0
+	if total > 0 {
+		totalPages = int(1 + (total-1)/int64(limit))
+	}
+	writeJSON(w, http.StatusOK, apiSearchList{
+		Results:    results,
+		Query:      query,
 		Page:       page,
 		Limit:      limit,
 		Total:      total,
@@ -357,7 +414,8 @@ func writeJSONUncached(w http.ResponseWriter, status int, value any) {
 }
 
 func writeAPIError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, struct {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSONUncached(w, status, struct {
 		Error struct {
 			Code    string `json:"code"`
 			Message string `json:"message"`
@@ -375,7 +433,7 @@ func publicAPICORS(next http.Handler) http.Handler {
 		if r.Header.Get("Origin") != "" {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
 		w.Header().Set("Access-Control-Max-Age", "600")
 		if r.Method == http.MethodOptions {

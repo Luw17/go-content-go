@@ -44,7 +44,7 @@ func TestNavigationMenuAdminAndPublicRendering(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := &http.Cookie{Name: sessionCookieName, Value: token, Path: "/", Expires: expiresAt}
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestEditorMediaPickerAndFeaturedImageValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := &http.Cookie{Name: sessionCookieName, Value: token, Path: "/", Expires: expiresAt}
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestEditorMediaPickerAndFeaturedImageValidation(t *testing.T) {
 
 func TestHandlerServesEmbeddedPagesAndAssets(t *testing.T) {
 	db := newTestDB(t)
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestHandlerServesEmbeddedPagesAndAssets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		handler, err := NewHandler(db)
+		handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +348,7 @@ func TestHandlerServesEmbeddedPagesAndAssets(t *testing.T) {
 }
 
 func TestPublicAPIIsRateLimited(t *testing.T) {
-	handler, err := NewHandler(newTestDB(t))
+	handler, err := NewHandler(newTestDB(t), Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +518,7 @@ func TestAdministratorBackupAndMaintenanceControls(t *testing.T) {
 	}
 	sessionCookie := &http.Cookie{Name: sessionCookieName, Value: token, Path: "/", Expires: expiresAt}
 	backupDir := t.TempDir()
-	handler, err := NewHandler(db, Options{BackupDir: backupDir})
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir(), BackupDir: backupDir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +555,7 @@ func TestAdministratorBackupAndMaintenanceControls(t *testing.T) {
 
 func TestAdminSetupLoginAndLogoutFlow(t *testing.T) {
 	db := newTestDB(t)
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -651,7 +651,7 @@ func TestLoginCooldownSecurityHeadersAndInternalPathBlocking(t *testing.T) {
 	if _, err := auth.CreateInitialAdmin(context.Background(), db, "security_admin", "a-very-secure-password"); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -712,7 +712,7 @@ func TestSessionAndCSRFCookiesAreSecureOverTLS(t *testing.T) {
 	if _, err := auth.CreateInitialAdmin(context.Background(), db, "tls_admin", "a-very-secure-password"); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -753,7 +753,7 @@ func TestAdminMutationCSRFEnforcedAndUploadRateLimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionCookie := &http.Cookie{Name: sessionCookieName, Value: session, Expires: expiresAt}
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -780,7 +780,7 @@ func TestAdminMutationCSRFEnforcedAndUploadRateLimited(t *testing.T) {
 
 func TestSetupRequiresCSRFAndCannotBeReopened(t *testing.T) {
 	db := newTestDB(t)
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -821,7 +821,7 @@ func TestAdminContentCRUDAndCleanPublicRendering(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionCookie := &http.Cookie{Name: sessionCookieName, Value: session, Path: "/", Expires: expiresAt}
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -946,7 +946,7 @@ func TestAdminContentCRUDAndCleanPublicRendering(t *testing.T) {
 
 func TestAdminContentRequiresSessionAndCSRF(t *testing.T) {
 	db := newTestDB(t)
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -974,7 +974,7 @@ func TestBoostedContentNavigationKeepsAdminLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1035,7 +1035,7 @@ func TestPublicSSRAndHeadlessAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := NewHandler(db)
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1114,7 +1114,7 @@ func TestPublicSSRAndHeadlessAPI(t *testing.T) {
 	preflightRequest.Header.Set("Origin", "https://headless.example")
 	preflightRequest.Header.Set("Access-Control-Request-Method", "GET")
 	handler.ServeHTTP(preflight, preflightRequest)
-	if preflight.Code != http.StatusNoContent || preflight.Header().Get("Access-Control-Allow-Methods") != "GET, OPTIONS" {
+	if preflight.Code != http.StatusNoContent || preflight.Header().Get("Access-Control-Allow-Methods") != "GET, POST, PUT, DELETE, OPTIONS" {
 		t.Errorf("CORS preflight = %d %+v", preflight.Code, preflight.Header())
 	}
 
@@ -1563,7 +1563,7 @@ func TestThemeAndPluginZipInstallation(t *testing.T) {
 
 func TestAPIRateLimitCanBeConfigured(t *testing.T) {
 	db := newTestDB(t)
-	handler, err := NewHandler(db, Options{APIRateLimit: 1})
+	handler, err := NewHandler(db, Options{UploadDir: t.TempDir(), APIRateLimit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2240,7 +2240,12 @@ func TestNative2FALoginFlowAndManagement(t *testing.T) {
 	rest := secBody[idx+len(secretMarker):]
 	secret := rest[:strings.Index(rest, `"`)]
 
-	code, err := auth.TOTPCode(secret, time.Now())
+	now := time.Now()
+	code, err := auth.TOTPCode(secret, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextCode, err := auth.TOTPCode(secret, now.Add(30*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2269,12 +2274,12 @@ func TestNative2FALoginFlowAndManagement(t *testing.T) {
 		t.Fatalf("login without 2FA code = %d, want 401", loginNoCode.Code)
 	}
 
-	// 4. Login with valid 2FA code succeeds
+	// 4. Login with valid next-step 2FA code succeeds
 	loginOK := postForm(handler, "/admin/login", url.Values{
 		"csrf_token": {csrfFromBody(t, loginNoCode.Body.String())},
 		"username":   {"admin"},
 		"password":   {"strong-password-123"},
-		"totp_code":  {code},
+		"totp_code":  {nextCode},
 	}, loginCSRF)
 	if loginOK.Code != http.StatusSeeOther || loginOK.Header().Get("Location") != "/admin/" {
 		t.Fatalf("login with valid 2FA code = %d (%s)", loginOK.Code, loginOK.Header().Get("Location"))

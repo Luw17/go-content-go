@@ -102,20 +102,25 @@ func DeleteAPIKey(ctx context.Context, db *sql.DB, id int64) error {
 }
 
 func ValidateAPIKey(ctx context.Context, db *sql.DB, rawKey string) (bool, error) {
+	_, valid, err := ValidateAPIKeyWithUser(ctx, db, rawKey)
+	return valid, err
+}
+
+func ValidateAPIKeyWithUser(ctx context.Context, db *sql.DB, rawKey string) (int64, bool, error) {
 	rawKey = strings.TrimSpace(rawKey)
 	if !strings.HasPrefix(rawKey, "gocg_") || len(rawKey) < 20 {
-		return false, nil
+		return 0, false, nil
 	}
 	sum := sha256.Sum256([]byte(rawKey))
 	keyHash := hex.EncodeToString(sum[:])
-	var id int64
-	err := db.QueryRowContext(ctx, `SELECT id FROM api_keys WHERE key_hash = ?`, keyHash).Scan(&id)
+	var id, createdBy int64
+	err := db.QueryRowContext(ctx, `SELECT id, created_by FROM api_keys WHERE key_hash = ?`, keyHash).Scan(&id, &createdBy)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return 0, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("validate API key: %w", err)
+		return 0, false, fmt.Errorf("validate API key: %w", err)
 	}
 	_, _ = db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = ? WHERE id = ?`, time.Now().UTC().Format(time.RFC3339Nano), id)
-	return true, nil
+	return createdBy, true, nil
 }

@@ -640,7 +640,11 @@ func (h *handler) submitPublicForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Não foi possível processar o formulário.", http.StatusInternalServerError)
 		return
 	}
-	go h.dispatchFormNotifications(submission)
+	h.notifyWG.Add(1)
+	go func(sub builder.FormSubmission) {
+		defer h.notifyWG.Done()
+		h.dispatchFormNotifications(sub)
+	}(submission)
 	http.Redirect(w, r, pagePath+"?form_submitted="+url.QueryEscape(formID)+"#"+url.PathEscape(formID), http.StatusSeeOther)
 }
 

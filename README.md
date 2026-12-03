@@ -11,7 +11,7 @@
 > An ultra-fast, single-binary CMS powered by Go and SQLite. Built for high performance, zero-setup deployments, and seamless hybrid support (Monolith & Headless).
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Go Version](https://img.shields.io/badge/go-%3E%3D1.22-blue)](https://golang.org/)
+[![Go Version](https://img.shields.io/badge/go-%3E%3D1.23-blue)](https://golang.org/)
 
 **Go Content Go! (`gcg`)** é um CMS moderno desenvolvido para ser a alternativa leve, segura e instantânea ao WordPress — dev-first, híbrido (SSR + Headless API) e pronto para fluxos com IA. Esqueça o overhead de servidores PHP, bancos de dados complexos e centenas de plugins inchados: aqui tudo roda em um único binário compilado (`gcg`).
 
@@ -34,8 +34,17 @@ Compile ou baixe o binário da sua plataforma (`make build` gera `dist/gcg-<os>-
 ./gcg backup [--db ... --backups ...]    # Executa hot backup imediato do SQLite + retenção
 ./gcg reset-password --user admin        # Redefine senha e revoga sessões ativas do usuário
 ./gcg disable-2fa --user admin           # Recuperação de emergência: desativa 2FA (TOTP + recovery codes)
+./gcg mcp [--db data/go-content-go.db]   # Inicia o MCP Server embutido via stdio para agentes de IA
 ./gcg help                               # Exibe ajuda e variáveis de ambiente
 ```
+
+### Recursos AI-Native & Headless (v3.0)
+
+- **`/llms.txt` e `/llms-full.txt`**: índice estruturado em Markdown (e dump completo opcional) para consumo por agentes de IA, respeitando `noindex`.
+- **MCP Server embutido (`gcg mcp`)**: conecte Claude, Cursor, Antigravity ou outros clientes MCP diretamente ao banco SQLite do CMS via stdio para listar, criar, editar e publicar posts, páginas, categorias, menus e configurações.
+- **Headless REST API v1 + OpenAPI 3.1**: endpoints públicos de leitura (`GET /api/v1/posts`, `/pages`, `/categories`, `/search`, `/menus/{location}`, `/site`) e escrita autenticada via `X-API-Key` / `Authorization: Bearer` (`POST`/`PUT`/`DELETE`), com spec em `/api/v1/openapi.json` e referência em `/api/v1/docs`.
+- **Webhooks de Conteúdo**: configure em `/admin/settings` eventos `post.published`, `post.updated`, `post.deleted`, `page.*` com assinatura HMAC-SHA256 (`X-GCG-Signature`) e proteção SSRF para acionar rebuilds em Vercel, Cloudflare, Astro ou Next.js.
+- **Plugins Lua de referência**: veja exemplos prontos e testados em `examples/plugins/` (`reading-callout`, `seo-jsonld-org`, `meta-verification`).
 
 Todas as configurações podem ser definidas via flags, `.env` ou variáveis curtas `GCG_*` (`GCG_ADDR`, `GCG_PORT`, `GCG_DB`, `GCG_UPLOADS`, `GCG_BACKUPS`, `GCG_BACKUP_RETENTION`, `GCG_THEMES`, `GCG_PLUGINS`, `GCG_API_RATE_LIMIT`, `GCG_TRUSTED_PROXIES`). As variáveis legadas `GO_CONTENT_GO_*` continuam 100% compatíveis.
 

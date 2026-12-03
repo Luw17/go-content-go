@@ -1,0 +1,13 @@
+{
+  "id": "reading-callout",
+  "name": "Reading Callout Banner",
+  "version": "1.0.0",
+  "description": "Appends a configurable editorial callout block at the end of rendered content.",
+  "author": "Go Content Go!",
+  "main_file": "main.lua",
+  "hooks": [
+    "content:after_render",
+    "admin:menu_register",
+    "admin:page_register"
+  ]
+}

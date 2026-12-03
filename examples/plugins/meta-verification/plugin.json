@@ -1,0 +1,13 @@
+{
+  "id": "meta-verification",
+  "name": "Site Verification Meta Tags",
+  "version": "1.0.0",
+  "description": "Injects Google Search Console and Bing Webmaster verification meta tags into <head>.",
+  "author": "Go Content Go!",
+  "main_file": "main.lua",
+  "hooks": [
+    "head:inject_tags",
+    "admin:menu_register",
+    "admin:page_register"
+  ]
+}

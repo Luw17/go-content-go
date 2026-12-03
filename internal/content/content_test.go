@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"errors"
+	stdhtml "html"
 	"strings"
 	"testing"
 
@@ -49,22 +50,19 @@ func TestContentLifecycleAndTaxonomies(t *testing.T) {
 	}
 	sanitized, err := Save(ctx, db, Input{
 		Type: TypePost, Title: "Sanitized input",
-		Content: `<script>alert(1)</script><img src="x" onerror="alert(1)"><strong>safe</strong>`,
+		Content: "<script>alert(1)</script><img src=\"x\" onerror=\"alert(1)\">\n\n**safe**",
 		Status:  StatusDraft,
 	}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(sanitized.Content, "<script") || strings.Contains(sanitized.Content, "onerror") ||
-		!strings.Contains(sanitized.Content, "<strong>safe</strong>") {
-		t.Fatalf("saved editor content was not safely sanitized: %s", sanitized.Content)
-	}
 	rendered, err := RenderMarkdown(sanitized.Content)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(rendered, "<script") || strings.Contains(rendered, "onerror") {
-		t.Fatalf("sanitized editor content rendered unsafely: %s", rendered)
+	if strings.Contains(rendered, "<script") || strings.Contains(rendered, "onerror") ||
+		!strings.Contains(rendered, "<strong>safe</strong>") {
+		t.Fatalf("rendered editor content was not safely sanitized: %s", rendered)
 	}
 
 	categories, err := Categories(ctx, db)
@@ -348,5 +346,58 @@ func TestSaveCategoryMultipleParentsAndDeletion(t *testing.T) {
 
 	if err := DeleteCategory(ctx, db, child.ID); err != nil {
 		t.Fatalf("DeleteCategory() error = %v", err)
+	}
+}
+
+func TestSaveAndRenderPreservesRawMarkdownQuotesAndSanitizesHTML(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO users (username, password_hash, role, created_at, updated_at)
+		VALUES ('author', 'hash', 'admin', 'now', 'now')
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	rawMD := "```go\nfmt.Println(\"hello\")\n```\n\n> \"citação\" & <script>alert(1)</script>"
+	saved, err := Save(ctx, db, Input{
+		Type:    TypePost,
+		Title:   "Código Go",
+		Slug:    "codigo-go",
+		Content: rawMD,
+		Status:  StatusPublished,
+	}, 1)
+	if err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	if saved.Content != rawMD {
+		t.Fatalf("saved raw Markdown was mutated:\ngot:  %q\nwant: %q", saved.Content, rawMD)
+	}
+	if strings.Contains(saved.Content, "&#34;") || strings.Contains(saved.Content, "&lt;") {
+		t.Fatalf("saved Markdown contains HTML entities: %q", saved.Content)
+	}
+
+	rendered, err := RenderMarkdown(saved.Content)
+	if err != nil {
+		t.Fatalf("RenderMarkdown() error = %v", err)
+	}
+	if strings.Contains(rendered, "<script") || strings.Contains(rendered, "</script") {
+		t.Fatalf("rendered HTML leaked script tag: %s", rendered)
+	}
+	if strings.Contains(rendered, "&amp;#34;") {
+		t.Fatalf("rendered HTML double-escaped quotes: %s", rendered)
+	}
+	if !strings.Contains(stdhtml.UnescapeString(rendered), `fmt.Println("hello")`) {
+		t.Fatalf("rendered HTML did not preserve Go code block quotes: %s", rendered)
+	}
+	if !strings.Contains(rendered, "<blockquote>") {
+		t.Fatalf("rendered HTML did not preserve blockquote: %s", rendered)
 	}
 }

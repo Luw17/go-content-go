@@ -219,9 +219,10 @@ Este roadmap detalha as fases de desenvolvimento focadas em transformar o core r
 - [x] Importador/Exportador (Markdown, WordPress WXR, JSON).
 - [x] Padronizar logs em `slog`, remover código morto (`adminPlaceholder`) e avaliar runtime WASM (`wazero`).
 
-### Onda 4 — Plataforma Dev-First & Pronta para IA (`gcg` v2.4+)
-- [x] Padronizar binário/CLI como `gcg` com aliases `GCG_*` e subcomandos operacionais (`serve`, `version`, `backup`, `reset-password`, `disable-2fa`).
-- [ ] Endpoint `/llms.txt` nativo para indexação estruturada por agentes de IA.
-- [ ] MCP Server nativo embutido no `gcg` (`gcg mcp`) para agentes criarem e gerenciarem conteúdo, páginas e temas.
-- [ ] Webhooks de conteúdo (`post.published`, `post.updated`, `post.deleted`) para rebuild automático de frontends Headless/SSG.
-- [ ] Documentação OpenAPI completa da `/api/v1/` e 2–3 plugins Lua oficiais de referência.
+### Onda 4 — Plataforma Dev-First & Pronta para IA (`gcg` v3.0.0)
+- [x] Padronizar binário/CLI como `gcg` com aliases `GCG_*` e subcomandos operacionais (`serve`, `version`, `backup`, `reset-password`, `disable-2fa`, `mcp`).
+- [x] Endpoints `/llms.txt` e `/llms-full.txt` nativos e cacheados para indexação estruturada por agentes de IA.
+- [x] MCP Server nativo embutido no `gcg` (`gcg mcp`) para agentes criarem e gerenciarem conteúdo, páginas, categorias, menus e configurações via stdio.
+- [x] Webhooks de conteúdo (`post.published`, `post.updated`, `post.deleted`, `page.*`) com assinatura HMAC-SHA256, proteção SSRF e painel em `/admin/settings`.
+- [x] API REST Headless completa (leitura + escrita autenticada por API Key), especificação OpenAPI 3.1 (`/api/v1/openapi.json` e `/api/v1/docs`) e 3 plugins Lua oficiais de referência em `examples/plugins/`.
+- [x] Pipeline CI/CD no GitHub Actions com release automática de binários multiplataforma e imagem Docker multi-arch no GHCR.
