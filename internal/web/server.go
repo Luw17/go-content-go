@@ -267,6 +267,7 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 		recoveryFlash: make(map[string][]string),
 		apiKeyFlash:   make(map[string]string),
 	}
+	mcpServer.SetMediaStore(mediaStore)
 	mcpServer.SetCallbacks(responseCache.Clear, h.emitContentEventWebhook)
 	mux := http.NewServeMux()
 	staticHandler := http.FileServer(http.FS(staticFiles))
@@ -399,6 +400,14 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 	api.HandleFunc("DELETE /api/v1/pages/{slug}", h.apiDeletePage)
 	api.HandleFunc("GET /api/v1/categories", h.apiCategories)
 	api.HandleFunc("POST /api/v1/categories", h.apiCreateCategory)
+	api.HandleFunc("GET /api/v1/media", h.apiListMedia)
+	api.HandleFunc("POST /api/v1/media", h.apiUploadMedia)
+	api.HandleFunc("DELETE /api/v1/media/{id}", h.apiDeleteMedia)
+	api.HandleFunc("GET /api/v1/builder/layouts", h.apiListBuilderLayouts)
+	api.HandleFunc("POST /api/v1/builder/layouts", h.apiCreateBuilderLayout)
+	api.HandleFunc("GET /api/v1/builder/layouts/{id}", h.apiGetBuilderLayout)
+	api.HandleFunc("PUT /api/v1/builder/layouts/{id}", h.apiUpdateBuilderLayout)
+	api.HandleFunc("DELETE /api/v1/builder/layouts/{id}", h.apiDeleteBuilderLayout)
 	api.HandleFunc("GET /api/v1/search", h.apiSearch)
 	api.HandleFunc("GET /api/v1/menus/{location}", h.apiMenuByLocation)
 	api.HandleFunc("GET /api/v1/site", h.apiSiteInfo)

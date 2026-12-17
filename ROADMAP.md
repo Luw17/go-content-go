@@ -233,4 +233,4 @@ Este roadmap detalha as fases de desenvolvimento focadas em transformar o core r
 - [x] **Template Compose/1-clique pronto para produção**: `compose.yaml` enxuto apontando direto para `ghcr.io/luw17/go-content-go:latest` (sem necessidade de clonar o repositório para build).
 - [x] **Tabelas Markdown (GFM)**: habilitar `extension.Table` no Goldmark e `AllowTables` na sanitização HTML (`bluemonday`).
 - [x] **Webhooks v2**: disparar `post.published`/`page.published` também na publicação agendada (`scheduled_at`) e adicionar botão "Enviar teste" no painel de `/admin/settings`.
-- [ ] **MCP v2 & Write API de Mídia/Builder**: expor upload de mídia e gerenciamento de layouts do Page Builder via API REST e ferramentas MCP.
+- [x] **MCP v2 & Write API de Mídia/Builder**: expor upload de mídia e gerenciamento de layouts do Page Builder via API REST e ferramentas MCP.
