@@ -1,0 +1,17 @@
+services:
+  gcg:
+    image: ghcr.io/luw17/go-content-go:latest
+    restart: unless-stopped
+    ports:
+      - "${GCG_PORT:-8080}:8080"
+    volumes:
+      - gcg-data:/app/data
+    environment:
+      GCG_ADDR: ":8080"
+      GCG_DATA_DIR: /app/data
+      GCG_BACKUP_RETENTION: ${GCG_BACKUP_RETENTION:-10}
+      GCG_API_RATE_LIMIT: ${GCG_API_RATE_LIMIT:-60}
+      GCG_TRUSTED_PROXIES: ${GCG_TRUSTED_PROXIES:-}
+
+volumes:
+  gcg-data:

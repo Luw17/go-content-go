@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,6 +84,7 @@ type Options struct {
 type formData struct {
 	CSRFToken   string
 	Username    string
+	SiteURL     string
 	Error       string
 	RequireTOTP bool
 }
@@ -537,7 +539,54 @@ func (h *handler) setupForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to prepare setup form", http.StatusInternalServerError)
 		return
 	}
-	h.render(w, "setup.html", formData{CSRFToken: token}, http.StatusOK)
+	h.render(w, "setup.html", formData{
+		CSRFToken: token,
+		SiteURL:   h.detectSiteURL(r),
+	}, http.StatusOK)
+}
+
+func (h *handler) detectSiteURL(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	host := strings.TrimSpace(r.Host)
+	if host == "" || strings.ContainsAny(host, " \t\r\n/@\\") {
+		return ""
+	}
+	scheme := "http"
+	if h.isHTTPS(r) {
+		scheme = "https"
+	} else if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+		if first, _, found := strings.Cut(proto, ","); found {
+			proto = strings.TrimSpace(first)
+		}
+		if strings.EqualFold(proto, "https") {
+			scheme = "https"
+		} else if strings.EqualFold(proto, "http") {
+			scheme = "http"
+		}
+	}
+	candidate := scheme + "://" + host
+	parsed, err := url.Parse(candidate)
+	if err != nil || parsed.Host != host || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return ""
+	}
+	return strings.TrimRight(candidate, "/")
+}
+
+func validateSetupSiteURL(raw string) (string, bool) {
+	cleaned := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if cleaned == "" {
+		return "", true
+	}
+	if len([]rune(cleaned)) > 2000 {
+		return "", false
+	}
+	parsed, err := url.Parse(cleaned)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || strings.TrimSpace(parsed.Host) == "" {
+		return "", false
+	}
+	return cleaned, true
 }
 
 func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
@@ -561,9 +610,20 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 
 	username := r.FormValue("username")
 	password := r.FormValue("password")
+	rawSiteURL := strings.TrimSpace(r.FormValue("site_url"))
+	normalizedSiteURL, siteURLOK := validateSetupSiteURL(rawSiteURL)
+	if !siteURLOK {
+		h.renderWithCSRF(w, r, "setup.html", formData{
+			Username: username,
+			SiteURL:  rawSiteURL,
+			Error:    "A URL pública do site deve começar com http:// ou https://.",
+		}, http.StatusUnprocessableEntity)
+		return
+	}
 	if password != r.FormValue("password_confirmation") {
 		h.renderWithCSRF(w, r, "setup.html", formData{
 			Username: username,
+			SiteURL:  rawSiteURL,
 			Error:    "As senhas não coincidem.",
 		}, http.StatusUnprocessableEntity)
 		return
@@ -580,6 +640,7 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 		}
 		h.renderWithCSRF(w, r, "setup.html", formData{
 			Username: username,
+			SiteURL:  rawSiteURL,
 			Error:    message,
 		}, http.StatusUnprocessableEntity)
 		return
@@ -587,6 +648,19 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "failed to create administrator", http.StatusInternalServerError)
 		return
+	}
+	if normalizedSiteURL != "" {
+		settings, err := siteconfig.Load(r.Context(), h.db)
+		if err != nil {
+			slog.Warn("load site settings during initial setup", "error", err)
+		} else {
+			settings.SiteURL = normalizedSiteURL
+			if err := siteconfig.Save(r.Context(), h.db, settings); err != nil {
+				slog.Warn("save detected site_url during initial setup", "site_url", normalizedSiteURL, "error", err)
+			} else if h.cache != nil {
+				h.cache.Clear()
+			}
+		}
 	}
 	if err := h.startSession(w, r, user.ID); err != nil {
 		http.Error(w, "administrator created, but failed to start session", http.StatusInternalServerError)

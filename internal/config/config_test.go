@@ -169,6 +169,66 @@ func TestLoadGCGAliasesAndPortFallback(t *testing.T) {
 	}
 }
 
+func TestLoadDataDirUnifiesPathsAndAllowsOverrides(t *testing.T) {
+	for _, key := range []string{
+		"GCG_DATA_DIR", "GO_CONTENT_GO_DATA_DIR",
+		"GCG_DB", "GO_CONTENT_GO_DB",
+		"GCG_UPLOADS", "GO_CONTENT_GO_UPLOADS",
+		"GCG_BACKUPS", "GO_CONTENT_GO_BACKUPS",
+		"GCG_THEMES", "GO_CONTENT_GO_THEMES",
+		"GCG_PLUGINS", "GO_CONTENT_GO_PLUGINS",
+	} {
+		unsetEnv(t, key)
+	}
+
+	root := filepath.Join(t.TempDir(), "gcg-data")
+	t.Setenv("GCG_DATA_DIR", root)
+	missingEnv := filepath.Join(t.TempDir(), "missing.env")
+
+	cfg, err := Load([]string{"-env-file", missingEnv})
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.DataDir != root {
+		t.Errorf("DataDir = %q, want %q", cfg.DataDir, root)
+	}
+	if cfg.DatabasePath != filepath.Join(root, "go-content-go.db") {
+		t.Errorf("DatabasePath = %q, want %q", cfg.DatabasePath, filepath.Join(root, "go-content-go.db"))
+	}
+	if cfg.UploadPath != filepath.Join(root, "uploads") {
+		t.Errorf("UploadPath = %q, want %q", cfg.UploadPath, filepath.Join(root, "uploads"))
+	}
+	if cfg.BackupPath != filepath.Join(root, "backups") {
+		t.Errorf("BackupPath = %q, want %q", cfg.BackupPath, filepath.Join(root, "backups"))
+	}
+	if cfg.ThemesPath != filepath.Join(root, "themes") {
+		t.Errorf("ThemesPath = %q, want %q", cfg.ThemesPath, filepath.Join(root, "themes"))
+	}
+	if cfg.PluginsPath != filepath.Join(root, "plugins") {
+		t.Errorf("PluginsPath = %q, want %q", cfg.PluginsPath, filepath.Join(root, "plugins"))
+	}
+
+	// Individual env vars and flags must override GCG_DATA_DIR.
+	t.Setenv("GCG_DB", "/custom/db.sqlite")
+	t.Setenv("GO_CONTENT_GO_THEMES", "/legacy/themes")
+	cfgOverride, err := Load([]string{"-env-file", missingEnv, "-uploads", "/flag/uploads"})
+	if err != nil {
+		t.Fatalf("Load() override error = %v", err)
+	}
+	if cfgOverride.DatabasePath != "/custom/db.sqlite" {
+		t.Errorf("DatabasePath = %q, want /custom/db.sqlite", cfgOverride.DatabasePath)
+	}
+	if cfgOverride.ThemesPath != "/legacy/themes" {
+		t.Errorf("ThemesPath = %q, want /legacy/themes", cfgOverride.ThemesPath)
+	}
+	if cfgOverride.UploadPath != "/flag/uploads" {
+		t.Errorf("UploadPath = %q, want /flag/uploads", cfgOverride.UploadPath)
+	}
+	if cfgOverride.BackupPath != filepath.Join(root, "backups") {
+		t.Errorf("BackupPath = %q, want %q", cfgOverride.BackupPath, filepath.Join(root, "backups"))
+	}
+}
+
 func unsetEnv(t *testing.T, key string) {
 	t.Helper()
 	value, exists := os.LookupEnv(key)

@@ -27,6 +27,9 @@
         <label for="password_confirmation">Confirme a senha</label>
         <input id="password_confirmation" name="password_confirmation" type="password"
           minlength="12" maxlength="72" autocomplete="new-password" required>
+        <label for="site_url">URL pública do site (opcional)</label>
+        <input id="site_url" name="site_url" type="url" maxlength="2000"
+          placeholder="https://meusite.com" value="{{.SiteURL}}">
         <button type="submit">Criar administrador</button>
       </form>
     </main>
