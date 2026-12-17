@@ -230,6 +230,10 @@ func (h *handler) saveSiteSettings(w http.ResponseWriter, r *http.Request) {
 		SEODefaultOGImage:      r.FormValue("seo_default_og_image"),
 		SEOTwitterHandle:       r.FormValue("seo_twitter_handle"),
 		SEORobotsIndexing:      r.FormValue("seo_robots_indexing"),
+		GEORegion:              r.FormValue("geo_region"),
+		GEOPlacename:           r.FormValue("geo_placename"),
+		GEOLatitude:            r.FormValue("geo_latitude"),
+		GEOLongitude:           r.FormValue("geo_longitude"),
 		AutoRedirectSlugChange: r.FormValue("auto_redirect_slug_change") == "1" || r.FormValue("auto_redirect_slug_change") == "true",
 		FormWebhookURL:         r.FormValue("form_webhook_url"),
 		FormNotifyEmail:        r.FormValue("form_notify_email"),
@@ -254,6 +258,19 @@ func (h *handler) saveSiteSettings(w http.ResponseWriter, r *http.Request) {
 		settings.SMTPUser = existingSettings.SMTPUser
 		settings.SMTPPass = existingSettings.SMTPPass
 		settings.SMTPFrom = existingSettings.SMTPFrom
+	}
+	hasGEOFields := false
+	for _, key := range []string{"geo_region", "geo_placename", "geo_latitude", "geo_longitude"} {
+		if _, ok := r.PostForm[key]; ok {
+			hasGEOFields = true
+			break
+		}
+	}
+	if !hasGEOFields {
+		settings.GEORegion = existingSettings.GEORegion
+		settings.GEOPlacename = existingSettings.GEOPlacename
+		settings.GEOLatitude = existingSettings.GEOLatitude
+		settings.GEOLongitude = existingSettings.GEOLongitude
 	}
 	if settings.ShowOnFront == siteconfig.FrontPage {
 		pageID, err := strconv.ParseInt(r.FormValue("page_on_front"), 10, 64)

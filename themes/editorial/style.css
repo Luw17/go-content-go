@@ -1177,3 +1177,23 @@ a.tag:hover {
 .related-card h3 a:hover {
   text-decoration: underline;
 }
+
+.article-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.5rem 0;
+  font-size: 0.95rem;
+  overflow-x: auto;
+  display: block;
+}
+
+.article-content th,
+.article-content td {
+  padding: 0.6rem 0.85rem;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+}
+
+.article-content th {
+  font-weight: 600;
+  border-bottom-width: 2px;
+}

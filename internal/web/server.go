@@ -255,7 +255,7 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize form rate limiter: %w", err)
 	}
-	mcpServer, err := mcp.NewServer(db, "3.0.1")
+	mcpServer, err := mcp.NewServer(db, "4.0.0")
 	if err != nil {
 		return nil, fmt.Errorf("initialize MCP server: %w", err)
 	}
@@ -527,11 +527,12 @@ func (h *handler) publicCacheKey(r *http.Request) string {
 		log.Printf("read builder revision for public cache: %v", err)
 		return fmt.Sprintf("%s|uncacheable=%d", key, time.Now().UnixNano())
 	}
-	return fmt.Sprintf("%s|theme=%q|title=%q|tagline=%q|logo=%q|fav=%q|apple=%q|front=%q:%d|intro=%q|posts=%q|url=%q|desc=%q|og=%q|tw=%q|robots=%q|builder=%q",
+	return fmt.Sprintf("%s|theme=%q|title=%q|tagline=%q|logo=%q|fav=%q|apple=%q|front=%q:%d|intro=%q|posts=%q|url=%q|desc=%q|og=%q|tw=%q|robots=%q|geo=%q:%q:%q:%q|builder=%q",
 		key, activeTheme, settings.Title, settings.Tagline, settings.Logo, settings.Favicon, settings.AppleTouchIcon,
 		settings.ShowOnFront, settings.PageOnFront, settings.HomeIntroTitle, settings.HomePostsTitle,
 		settings.SiteURL, settings.SEODefaultDescription, settings.SEODefaultOGImage,
-		settings.SEOTwitterHandle, settings.SEORobotsIndexing, builderRev)
+		settings.SEOTwitterHandle, settings.SEORobotsIndexing,
+		settings.GEORegion, settings.GEOPlacename, settings.GEOLatitude, settings.GEOLongitude, builderRev)
 }
 
 func (h *handler) setupForm(w http.ResponseWriter, r *http.Request) {

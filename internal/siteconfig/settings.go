@@ -35,6 +35,10 @@ type Settings struct {
 	SEODefaultOGImage      string
 	SEOTwitterHandle       string
 	SEORobotsIndexing      string
+	GEORegion              string
+	GEOPlacename           string
+	GEOLatitude            string
+	GEOLongitude           string
 	AutoRedirectSlugChange bool
 	FormWebhookURL         string
 	FormNotifyEmail        string
@@ -70,6 +74,7 @@ func Load(ctx context.Context, db *sql.DB) (Settings, error) {
 			'home_intro_title', 'home_posts_title',
 			'site_url', 'seo_default_description', 'seo_default_og_image',
 			'seo_twitter_handle', 'seo_robots_indexing', 'auto_redirect_slug_change',
+			'geo_region', 'geo_placename', 'geo_latitude', 'geo_longitude',
 			'form_webhook_url', 'form_notify_email',
 			'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from'
 		)
@@ -127,6 +132,14 @@ func Load(ctx context.Context, db *sql.DB) (Settings, error) {
 			} else {
 				settings.SEORobotsIndexing = RobotsIndex
 			}
+		case "geo_region":
+			settings.GEORegion = strings.TrimSpace(value)
+		case "geo_placename":
+			settings.GEOPlacename = strings.TrimSpace(value)
+		case "geo_latitude":
+			settings.GEOLatitude = strings.TrimSpace(value)
+		case "geo_longitude":
+			settings.GEOLongitude = strings.TrimSpace(value)
 		case "auto_redirect_slug_change":
 			settings.AutoRedirectSlugChange = value == "1" || strings.EqualFold(value, "true")
 		case "form_webhook_url":
@@ -166,8 +179,24 @@ func Save(ctx context.Context, db *sql.DB, settings Settings) error {
 	settings.SEODefaultDescription = strings.TrimSpace(settings.SEODefaultDescription)
 	settings.SEODefaultOGImage = strings.TrimSpace(settings.SEODefaultOGImage)
 	settings.SEOTwitterHandle = strings.TrimSpace(settings.SEOTwitterHandle)
+	settings.GEORegion = strings.TrimSpace(settings.GEORegion)
+	settings.GEOPlacename = strings.TrimSpace(settings.GEOPlacename)
+	settings.GEOLatitude = strings.TrimSpace(settings.GEOLatitude)
+	settings.GEOLongitude = strings.TrimSpace(settings.GEOLongitude)
 	if settings.SEORobotsIndexing != RobotsNoindex {
 		settings.SEORobotsIndexing = RobotsIndex
+	}
+	if settings.GEOLatitude != "" {
+		lat, err := strconv.ParseFloat(settings.GEOLatitude, 64)
+		if err != nil || lat < -90 || lat > 90 {
+			return ErrInvalidSettings
+		}
+	}
+	if settings.GEOLongitude != "" {
+		lon, err := strconv.ParseFloat(settings.GEOLongitude, 64)
+		if err != nil || lon < -180 || lon > 180 {
+			return ErrInvalidSettings
+		}
 	}
 
 	if settings.Title == "" || len([]rune(settings.Title)) > 120 ||
@@ -180,6 +209,8 @@ func Save(ctx context.Context, db *sql.DB, settings Settings) error {
 		len([]rune(settings.SEODefaultDescription)) > 500 ||
 		len([]rune(settings.SEODefaultOGImage)) > 2048 ||
 		len([]rune(settings.SEOTwitterHandle)) > 100 ||
+		len([]rune(settings.GEORegion)) > 32 ||
+		len([]rune(settings.GEOPlacename)) > 120 ||
 		(settings.ShowOnFront != FrontPosts && settings.ShowOnFront != FrontPage) ||
 		(settings.ShowOnFront == FrontPage && settings.PageOnFront <= 0) ||
 		(settings.ShowOnFront == FrontPosts && settings.PageOnFront != 0) {
@@ -214,6 +245,10 @@ func Save(ctx context.Context, db *sql.DB, settings Settings) error {
 		{"seo_default_og_image", settings.SEODefaultOGImage},
 		{"seo_twitter_handle", settings.SEOTwitterHandle},
 		{"seo_robots_indexing", settings.SEORobotsIndexing},
+		{"geo_region", settings.GEORegion},
+		{"geo_placename", settings.GEOPlacename},
+		{"geo_latitude", settings.GEOLatitude},
+		{"geo_longitude", settings.GEOLongitude},
 		{"auto_redirect_slug_change", autoRedirectVal},
 		{"form_webhook_url", strings.TrimSpace(settings.FormWebhookURL)},
 		{"form_notify_email", strings.TrimSpace(settings.FormNotifyEmail)},

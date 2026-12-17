@@ -38,31 +38,31 @@ Compile ou baixe o binário da sua plataforma (`make build` gera `dist/gcg-<os>-
 ./gcg help                               # Exibe ajuda e variáveis de ambiente
 ```
 
-### Recursos AI-Native & Headless (v3.0)
+### Recursos AI-Native, SEO/GEO & Headless (v4.0)
 
-- **`/llms.txt` e `/llms-full.txt`**: índice estruturado em Markdown (e dump completo opcional) para consumo por agentes de IA, respeitando `noindex`.
-- **MCP Server embutido (`gcg mcp` e `POST /mcp`)**: conecte Claude, Cursor, Antigravity ou outros clientes MCP tanto localmente via SQLite (`gcg mcp --db data/go-content-go.db`) quanto remotamente em produção via HTTPS (`POST https://seu-site.com/mcp` ou `gcg mcp --url https://seu-site.com --api-key gcg_...`).
-- **Headless REST API v1 + OpenAPI 3.1**: endpoints públicos de leitura (`GET /api/v1/posts`, `/pages`, `/categories`, `/search`, `/menus/{location}`, `/site`) e escrita autenticada via `X-API-Key` / `Authorization: Bearer` (`POST`/`PUT`/`DELETE`), com spec em `/api/v1/openapi.json` e referência em `/api/v1/docs`.
-- **Webhooks de Conteúdo**: configure em `/admin/settings` eventos `post.published`, `post.updated`, `post.deleted`, `page.*` com assinatura HMAC-SHA256 (`X-GCG-Signature`) e proteção SSRF para acionar rebuilds em Vercel, Cloudflare, Astro ou Next.js.
-- **Plugins Lua de referência**: veja exemplos prontos e testados em `examples/plugins/` (`reading-callout`, `seo-jsonld-org`, `meta-verification`).
+- **`/llms.txt` e `/llms-full.txt` + GEO**: índice estruturado em Markdown para consumo por LLMs com autodiscovery no `<head>` (`rel="alternate" type="text/markdown"`), além de SEO on-page no editor (palavra-chave foco, densidade, prévia SERP e auto-preenchimento) e marcação GEO de localização (`geo.region`, `geo.placename`, `geo.position`, `LocalBusiness`/`GeoCoordinates`).
+- **MCP Server v2 embutido (`gcg mcp` e `POST /mcp`)**: 17 ferramentas nativas para agentes de IA (Claude, Cursor, Antigravity) lerem e gerenciarem conteúdo, páginas, categorias, menus, configurações, **upload/gestão de mídia** e **layouts do Visual Page Builder**, local via SQLite (`gcg mcp --db data/go-content-go.db`) ou remoto via HTTPS (`POST https://seu-site.com/mcp` ou `gcg mcp --url https://seu-site.com --api-key gcg_...`).
+- **Headless REST API v1 + OpenAPI 3.1**: leitura pública e escrita autenticada via `X-API-Key: gcg_...` / `Authorization: Bearer gcg_...` para `/api/v1/posts`, `/pages`, `/categories`, `/media` (`multipart/form-data` ou JSON base64) e `/builder/layouts`, com spec em `/api/v1/openapi.json` e referência em `/api/v1/docs`.
+- **Webhooks de Conteúdo v2**: eventos `post.published`, `post.updated`, `post.deleted`, `page.*` (inclusive em publicações agendadas via `scheduled_at`), assinatura HMAC-SHA256 (`X-GCG-Signature`), proteção SSRF e botão **"Enviar teste"** em `/admin/settings`.
+- **Editorial moderno**: Markdown com suporte a **tabelas GFM**, Page Builder visual, cabeçalhos/rodapés globais e plugins Lua de referência em `examples/plugins/`.
 
-Todas as configurações podem ser definidas via flags, `.env` ou variáveis curtas `GCG_*` (`GCG_ADDR`, `GCG_PORT`, `GCG_DB`, `GCG_UPLOADS`, `GCG_BACKUPS`, `GCG_BACKUP_RETENTION`, `GCG_THEMES`, `GCG_PLUGINS`, `GCG_API_RATE_LIMIT`, `GCG_TRUSTED_PROXIES`). As variáveis legadas `GO_CONTENT_GO_*` continuam 100% compatíveis.
+Todas as configurações podem ser definidas via flags, `.env` ou variáveis curtas `GCG_*` (`GCG_ADDR`, `GCG_PORT`, `GCG_DATA_DIR`, `GCG_DB`, `GCG_UPLOADS`, `GCG_BACKUPS`, `GCG_BACKUP_RETENTION`, `GCG_THEMES`, `GCG_PLUGINS`, `GCG_API_RATE_LIMIT`, `GCG_TRUSTED_PROXIES`). As variáveis legadas `GO_CONTENT_GO_*` continuam 100% compatíveis.
 
-## Docker
+## Docker (Volume Único & 1-Clique)
 
-O jeito mais simples de iniciar o CMS localmente é com Docker Compose:
+Para produção sem precisar clonar/compilar o repositório, use o `compose.yaml` enxuto apontando diretamente para `ghcr.io/luw17/go-content-go:latest`:
+
+```sh
+docker compose -f compose.yaml up -d
+```
+
+Ou, para build local a partir do código-fonte:
 
 ```sh
 docker compose up -d --build
 ```
 
-Abra `http://localhost:8080/admin/setup` para criar a conta de administrador.
-Para usar outra porta no host, defina `GCG_PORT` (ou `GO_CONTENT_GO_PORT`), por exemplo
-`GCG_PORT=9000 docker compose up -d --build`.
-
-O Compose mantém o banco, uploads, backups, temas e plugins em volumes
-persistentes nomeados. Os temas oficiais `default` e `editorial` ficam embutidos
-no binário e não são copiados para o volume de temas. Cópias antigas com esses
+Abra `http://localhost:8080/admin/setup` — a URL pública do site (`site_url`) já vem detectada automaticamente a partir do domínio/esquema da requisição. Todo o estado (banco SQLite, uploads, backups, temas e plugins) fica unificado em um único volume `/app/data` via `GCG_DATA_DIR=/app/data`. Os temas oficiais `default` e `editorial` ficam embutidos no binário.
 IDs no volume são ignoradas para que uma atualização do CMS atualize os temas.
 Para manter uma versão alternativa, instale-a com outro identificador, como
 `default-antigo`. Temas personalizados e plugins Alpha podem ser instalados em

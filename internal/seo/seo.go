@@ -248,6 +248,41 @@ func buildJSONLD(p Params, baseURL string, m Metadata) []string {
 			schemas = append(schemas, string(raw))
 		}
 
+		if p.Site.GEOPlacename != "" || p.Site.GEORegion != "" || (p.Site.GEOLatitude != "" && p.Site.GEOLongitude != "") {
+			localBiz := map[string]any{
+				"@context": "https://schema.org",
+				"@type":    "LocalBusiness",
+				"name":     p.Site.Title,
+				"url":      baseURL + "/",
+			}
+			if p.Site.Tagline != "" {
+				localBiz["description"] = p.Site.Tagline
+			}
+			if logo, ok := org["logo"]; ok {
+				localBiz["image"] = logo
+			}
+			if p.Site.GEOPlacename != "" || p.Site.GEORegion != "" {
+				addr := map[string]any{"@type": "PostalAddress"}
+				if p.Site.GEOPlacename != "" {
+					addr["addressLocality"] = p.Site.GEOPlacename
+				}
+				if p.Site.GEORegion != "" {
+					addr["addressRegion"] = p.Site.GEORegion
+				}
+				localBiz["address"] = addr
+			}
+			if p.Site.GEOLatitude != "" && p.Site.GEOLongitude != "" {
+				localBiz["geo"] = map[string]any{
+					"@type":     "GeoCoordinates",
+					"latitude":  p.Site.GEOLatitude,
+					"longitude": p.Site.GEOLongitude,
+				}
+			}
+			if raw, err := json.Marshal(localBiz); err == nil {
+				schemas = append(schemas, string(raw))
+			}
+		}
+
 	case TypePost:
 		if p.Item != nil {
 			schemaType := "BlogPosting"
@@ -385,15 +420,31 @@ func RenderHTML(p Params) template.HTML {
 		fmt.Fprintf(&buf, "<link rel=\"next\" href=\"%s\">\n", html.EscapeString(AbsoluteURL(baseURL, p.NextURL)))
 	}
 
-	// RSS 2.0 autodiscovery
+	// RSS 2.0 & LLMs.txt (GEO) autodiscovery
 	rssTitle := strings.TrimSpace(p.Site.Title)
+	llmsTitle := "LLMs"
 	if rssTitle == "" {
 		rssTitle = "RSS"
 	} else {
+		llmsTitle = rssTitle + " — LLMs"
 		rssTitle += " — RSS"
 	}
 	fmt.Fprintf(&buf, "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"%s\" href=\"%s\">\n",
 		html.EscapeString(rssTitle), html.EscapeString(baseURL+"/rss.xml"))
+	fmt.Fprintf(&buf, "<link rel=\"alternate\" type=\"text/markdown\" title=\"%s\" href=\"%s\">\n",
+		html.EscapeString(llmsTitle), html.EscapeString(baseURL+"/llms.txt"))
+
+	// Local GEO meta tags
+	if p.Site.GEORegion != "" {
+		fmt.Fprintf(&buf, "<meta name=\"geo.region\" content=\"%s\">\n", html.EscapeString(p.Site.GEORegion))
+	}
+	if p.Site.GEOPlacename != "" {
+		fmt.Fprintf(&buf, "<meta name=\"geo.placename\" content=\"%s\">\n", html.EscapeString(p.Site.GEOPlacename))
+	}
+	if p.Site.GEOLatitude != "" && p.Site.GEOLongitude != "" {
+		fmt.Fprintf(&buf, "<meta name=\"geo.position\" content=\"%s;%s\">\n", html.EscapeString(p.Site.GEOLatitude), html.EscapeString(p.Site.GEOLongitude))
+		fmt.Fprintf(&buf, "<meta name=\"ICBM\" content=\"%s, %s\">\n", html.EscapeString(p.Site.GEOLatitude), html.EscapeString(p.Site.GEOLongitude))
+	}
 
 	// Favicon & Apple Touch Icon
 	if p.Site.Favicon != "" {
