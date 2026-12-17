@@ -1,6 +1,6 @@
 BIN_DIR ?= dist
 APP := gcg
-VERSION ?= 3.0.1
+VERSION ?= 4.0.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 .DEFAULT_GOAL := build
 

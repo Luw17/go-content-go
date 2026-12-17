@@ -360,7 +360,7 @@ func (h *handler) apiOpenAPISpec(w http.ResponseWriter, r *http.Request) {
 		"openapi": "3.1.0",
 		"info": map[string]any{
 			"title":       title + " — Headless API",
-			"version":     "3.0.0",
+			"version":     "4.0.0",
 			"description": "REST Headless API for Go Content Go! (gcg). Public GET routes are cached; write routes and draft previews require an API key via X-API-Key or Authorization: Bearer.",
 		},
 		"servers": []map[string]any{

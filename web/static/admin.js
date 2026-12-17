@@ -207,11 +207,110 @@ function updateSERPPreview() {
     const descLen = (descInput?.value || "").trim().length;
     descCounter.textContent = `(${descLen} / ~160 caracteres)`;
   }
+  updateOnPageSEO();
+}
+
+function stripMarkdownForSEO(source) {
+  return String(source || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`]*`/g, " ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^[>\-\*\+]\s+/gm, "")
+    .replace(/[*_~|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function updateOnPageSEO() {
+  const report = document.getElementById("seo-onpage-report");
+  if (!report) {
+    return;
+  }
+  const title = ((document.getElementById("seo_title")?.value || "").trim() || (document.getElementById("title")?.value || "").trim());
+  const slug = (document.getElementById("slug")?.value || "").trim();
+  const desc = (document.getElementById("seo_description")?.value || "").trim();
+  const rawBody = document.getElementById("content")?.value || "";
+  const plain = stripMarkdownForSEO(rawBody);
+  const words = plain ? plain.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+  const readMin = Math.max(1, Math.ceil(wordCount / 200));
+
+  const pills = [];
+  const addPill = (label, status) => {
+    const cls = status === "ok" ? "seo-pill seo-pill-ok" : status === "warn" ? "seo-pill seo-pill-warn" : "seo-pill";
+    pills.push(`<span class="${cls}">${label}</span>`);
+  };
+
+  addPill(`${wordCount} palavras · ~${readMin} min`, wordCount >= 300 ? "ok" : "neutral");
+  if (title.length >= 30 && title.length <= 60) {
+    addPill(`Título SEO ideal (${title.length})`, "ok");
+  } else if (title.length > 0) {
+    addPill(`Título SEO: ${title.length} chars (ideal 30–60)`, "warn");
+  }
+  if (desc.length >= 120 && desc.length <= 160) {
+    addPill(`Meta descrição ideal (${desc.length})`, "ok");
+  } else if (desc.length > 0) {
+    addPill(`Meta descrição: ${desc.length} chars (ideal 120–160)`, "warn");
+  } else {
+    addPill("Sem meta descrição", "warn");
+  }
+
+  const kw = (document.getElementById("seo-focus-keyword")?.value || "").trim().toLowerCase();
+  if (kw) {
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const matches = plain.toLowerCase().match(new RegExp(escaped, "g")) || [];
+    const kwWords = kw.split(/\s+/).filter(Boolean).length || 1;
+    const density = wordCount > 0 ? ((matches.length * kwWords) / wordCount) * 100 : 0;
+    const densityLabel = `Densidade "${kw.replace(/</g, "&lt;")}": ${density.toFixed(1)}% (${matches.length}x)`;
+    addPill(densityLabel, density >= 0.5 && density <= 2.5 ? "ok" : "warn");
+    addPill(title.toLowerCase().includes(kw) ? "Palavra-chave no título ✓" : "Ausente no título", title.toLowerCase().includes(kw) ? "ok" : "warn");
+    addPill(desc.toLowerCase().includes(kw) ? "Na meta descrição ✓" : "Ausente na descrição", desc.toLowerCase().includes(kw) ? "ok" : "warn");
+    if (slug) {
+      const slugNorm = slug.toLowerCase().replace(/-/g, " ");
+      addPill(slugNorm.includes(kw) ? "No slug ✓" : "Ausente no slug", slugNorm.includes(kw) ? "ok" : "warn");
+    }
+  }
+  report.innerHTML = pills.join("");
+}
+
+function autoFillSEOMetadata() {
+  const titleInput = document.getElementById("title");
+  const seoTitleInput = document.getElementById("seo_title");
+  const descInput = document.getElementById("seo_description");
+  const contentInput = document.getElementById("content");
+
+  if (seoTitleInput && titleInput && !seoTitleInput.value.trim() && titleInput.value.trim()) {
+    const t = titleInput.value.trim();
+    seoTitleInput.value = t.length > 60 ? t.slice(0, 57).trimEnd() + "..." : t;
+  }
+  if (descInput && contentInput) {
+    const paragraphs = String(contentInput.value || "")
+      .split(/\n\s*\n/)
+      .map((p) => stripMarkdownForSEO(p))
+      .filter((p) => p.length >= 25);
+    const base = paragraphs[0] || stripMarkdownForSEO(contentInput.value || "");
+    if (base) {
+      let summary = base;
+      if (summary.length > 158) {
+        summary = summary.slice(0, 155).replace(/\s+\S*$/, "") + "...";
+      }
+      descInput.value = summary;
+    }
+  }
+  updateSERPPreview();
 }
 
 document.addEventListener("input", (event) => {
-  if (event.target.matches("#title, #seo_title, #slug, #seo_description")) {
+  if (event.target.matches("#title, #seo_title, #slug, #seo_description, #content, #seo-focus-keyword")) {
     updateSERPPreview();
+  }
+});
+
+document.addEventListener("click", (event) => {
+  if (event.target.closest("#seo-autofill-btn")) {
+    autoFillSEOMetadata();
   }
 });
 

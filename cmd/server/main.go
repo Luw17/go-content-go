@@ -28,7 +28,7 @@ import (
 	"github.com/Luw17/go-content-go/internal/webhooks"
 )
 
-var version = "3.0.1-dev"
+var version = "4.0.0"
 
 func main() {
 	if err := runCLI(os.Args[1:], os.Stdout); err != nil {

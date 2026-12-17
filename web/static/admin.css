@@ -2471,3 +2471,49 @@
 .tag-chip-remove:hover {
   color: #B91C1C;
 }
+
+.seo-onpage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 0.85rem 0 0.5rem;
+}
+
+.seo-onpage-bar .field-group {
+  flex: 1 1 14rem;
+  margin-bottom: 0;
+}
+
+.seo-onpage-actions {
+  display: flex;
+  align-items: center;
+}
+
+.seo-onpage-report {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.seo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.seo-pill-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.seo-pill-warn {
+  background: #fef3c7;
+  color: #92400e;
+}

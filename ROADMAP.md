@@ -57,7 +57,7 @@ Welcome to the **Go Content Go!** development roadmap. This document outlines ou
 ### 2.3 Plugin Architecture (Research & Alpha)
 - [x] Event hook system (`before_save`, `after_save`, `render_head`).
 - [x] Alpha Lua runtime with activation management, restricted libraries, and hook timeouts.
-- [ ] Exploration of WebAssembly (WASM via `wazero`) runtime for stronger third-party isolation.
+- [x] Exploration of WebAssembly (WASM via `wazero`) runtime for stronger third-party isolation (ver avaliação em `docs/WASM_EVALUATION.md`).
 
 ---
 
@@ -179,7 +179,7 @@ Este roadmap detalha as fases de desenvolvimento focadas em transformar o core r
 
     [x] Validação da documentação final de temas e plugins.
 
-    [ ] Lançamento da versão 2.0.0 estável.
+    [x] Lançamento da versão 2.0.0 estável.
 
 ---
 
@@ -234,3 +234,4 @@ Este roadmap detalha as fases de desenvolvimento focadas em transformar o core r
 - [x] **Tabelas Markdown (GFM)**: habilitar `extension.Table` no Goldmark e `AllowTables` na sanitização HTML (`bluemonday`).
 - [x] **Webhooks v2**: disparar `post.published`/`page.published` também na publicação agendada (`scheduled_at`) e adicionar botão "Enviar teste" no painel de `/admin/settings`.
 - [x] **MCP v2 & Write API de Mídia/Builder**: expor upload de mídia e gerenciamento de layouts do Page Builder via API REST e ferramentas MCP.
+- [x] **SEO On-Page & GEO (v4.0.0)**: analisador SEO on-page no editor (palavra-chave foco, densidade, auto-preenchimento), autodiscovery de `/llms.txt` no `<head>`, novos tipos Schema.org (`TechArticle`, `HowTo`, `FAQPage`) e marcação GEO de localização (`geo.region`, `geo.placename`, `geo.position`, `LocalBusiness`/`GeoCoordinates`).

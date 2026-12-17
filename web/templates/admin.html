@@ -175,6 +175,17 @@
                   </div>
                 </div>
 
+                <div class="seo-onpage-bar">
+                  <div class="field-group">
+                    <label for="seo-focus-keyword">Palavra-chave foco <span class="muted">(análise on-page em tempo real)</span></label>
+                    <input id="seo-focus-keyword" type="text" maxlength="100" placeholder="ex.: cms go sqlite">
+                  </div>
+                  <div class="seo-onpage-actions">
+                    <button id="seo-autofill-btn" class="button" type="button">Auto-preencher SEO</button>
+                  </div>
+                </div>
+                <div id="seo-onpage-report" class="seo-onpage-report" aria-live="polite"></div>
+
                 <div class="form-grid">
                   <div>
                     <label for="seo_title">Título SEO <span id="seo-title-counter" class="muted">(0 / ~60 caracteres)</span></label>
@@ -224,6 +235,9 @@
                       <option value="Article" {{if eq .Item.SchemaType "Article"}}selected{{end}}>Article</option>
                       <option value="BlogPosting" {{if eq .Item.SchemaType "BlogPosting"}}selected{{end}}>BlogPosting</option>
                       <option value="NewsArticle" {{if eq .Item.SchemaType "NewsArticle"}}selected{{end}}>NewsArticle</option>
+                      <option value="TechArticle" {{if eq .Item.SchemaType "TechArticle"}}selected{{end}}>TechArticle</option>
+                      <option value="HowTo" {{if eq .Item.SchemaType "HowTo"}}selected{{end}}>HowTo</option>
+                      <option value="FAQPage" {{if eq .Item.SchemaType "FAQPage"}}selected{{end}}>FAQPage</option>
                       <option value="WebPage" {{if eq .Item.SchemaType "WebPage"}}selected{{end}}>WebPage</option>
                     </select>
                   </div>
@@ -839,6 +853,29 @@
                   <input type="checkbox" name="auto_redirect_slug_change" value="1" {{if .SiteSettings.AutoRedirectSlugChange}}checked{{end}}>
                   <span>Criar redirecionamento 301 automático ao alterar o slug de posts ou páginas publicados</span>
                 </label>
+
+                <div class="field-group mt-md">
+                  <strong>GEO (Localização &amp; LLMs)</strong>
+                  <p class="muted">Autodiscovery de <code>/llms.txt</code> para LLMs já é emitido automaticamente no <code>&lt;head&gt;</code>. Preencha abaixo (opcional) para emitir meta tags GEO e schema <code>LocalBusiness</code>/<code>GeoCoordinates</code>.</p>
+                </div>
+                <div class="form-grid">
+                  <div class="field-group">
+                    <label for="geo-region">Região GEO (ISO 3166-2)</label>
+                    <input id="geo-region" name="geo_region" type="text" maxlength="32" value="{{.SiteSettings.GEORegion}}" placeholder="BR-SP">
+                  </div>
+                  <div class="field-group">
+                    <label for="geo-placename">Cidade / Local</label>
+                    <input id="geo-placename" name="geo_placename" type="text" maxlength="120" value="{{.SiteSettings.GEOPlacename}}" placeholder="São Paulo">
+                  </div>
+                  <div class="field-group">
+                    <label for="geo-latitude">Latitude</label>
+                    <input id="geo-latitude" name="geo_latitude" type="text" maxlength="32" value="{{.SiteSettings.GEOLatitude}}" placeholder="-23.5505">
+                  </div>
+                  <div class="field-group">
+                    <label for="geo-longitude">Longitude</label>
+                    <input id="geo-longitude" name="geo_longitude" type="text" maxlength="32" value="{{.SiteSettings.GEOLongitude}}" placeholder="-46.6333">
+                  </div>
+                </div>
 
                 <div><button class="button button-primary" type="submit">Salvar SEO</button></div>
               </form>
