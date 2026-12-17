@@ -27,6 +27,7 @@ const (
 	EventPagePublished = "page.published"
 	EventPageUpdated   = "page.updated"
 	EventPageDeleted   = "page.deleted"
+	EventTest          = "webhook.test"
 )
 
 var (
@@ -132,6 +133,68 @@ func List(ctx context.Context, db *sql.DB) ([]Webhook, error) {
 		return nil, fmt.Errorf("read webhooks: %w", err)
 	}
 	return list, nil
+}
+
+func Get(ctx context.Context, db *sql.DB, id int64) (Webhook, error) {
+	if id <= 0 {
+		return Webhook{}, ErrNotFound
+	}
+	var w Webhook
+	var active int
+	err := db.QueryRowContext(ctx, `
+		SELECT id, name, url, secret, events, active, last_status, last_error, last_triggered_at, created_at, updated_at
+		FROM webhooks
+		WHERE id = ?
+	`, id).Scan(
+		&w.ID, &w.Name, &w.URL, &w.Secret, &w.Events, &active,
+		&w.LastStatus, &w.LastError, &w.LastTriggeredAt, &w.CreatedAt, &w.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Webhook{}, ErrNotFound
+	}
+	if err != nil {
+		return Webhook{}, fmt.Errorf("get webhook: %w", err)
+	}
+	w.Active = active != 0
+	w.HasSecret = w.Secret != ""
+	return w, nil
+}
+
+// SendTest delivers a synthetic webhook.test payload to a single webhook and records its delivery status.
+func SendTest(ctx context.Context, db *sql.DB, id int64) (int, error) {
+	hook, err := Get(ctx, db, id)
+	if err != nil {
+		return 0, err
+	}
+	payload, err := json.Marshal(map[string]any{
+		"event":        EventTest,
+		"triggered_at": time.Now().UTC().Format(time.RFC3339),
+		"data": map[string]any{
+			"webhook_id": hook.ID,
+			"name":       hook.Name,
+			"test":       true,
+			"message":    "Go Content Go! test webhook delivery",
+		},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("marshal test webhook payload: %w", err)
+	}
+	status, sendErr := deliverOnce(ctx, hook, EventTest, payload)
+	errMsg := ""
+	if sendErr != nil {
+		errMsg = sendErr.Error()
+		if len(errMsg) > 300 {
+			errMsg = errMsg[:300]
+		}
+		slog.Warn("test webhook delivery failed", "webhook_id", hook.ID, "status", status, "error", sendErr)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, _ = db.ExecContext(ctx, `
+		UPDATE webhooks
+		SET last_status = ?, last_error = ?, last_triggered_at = ?, updated_at = ?
+		WHERE id = ?
+	`, status, errMsg, now, now, hook.ID)
+	return status, sendErr
 }
 
 func Toggle(ctx context.Context, db *sql.DB, id int64) error {

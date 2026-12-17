@@ -49,9 +49,62 @@ func normalizeScheduledAt(status, raw string) (string, error) {
 }
 
 func PublishDueScheduled(ctx context.Context, db *sql.DB, now time.Time) (int, error) {
+	items, err := PublishDueScheduledItems(ctx, db, now)
+	if err != nil {
+		return 0, err
+	}
+	return len(items), nil
+}
+
+// PublishDueScheduledItems publishes all draft items whose scheduled_at is due and returns them.
+func PublishDueScheduledItems(ctx context.Context, db *sql.DB, now time.Time) ([]Item, error) {
 	nowStr := now.UTC().Format(time.RFC3339)
 	nowNano := now.UTC().Format(time.RFC3339Nano)
-	res, err := db.ExecContext(ctx, `
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin scheduled publish tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, content_type, title, slug, COALESCE(published_at, '')
+		FROM posts
+		WHERE status = 'draft'
+		  AND deleted_at IS NULL
+		  AND scheduled_at != ''
+		  AND scheduled_at <= ?
+		ORDER BY id ASC
+	`, nowStr)
+	if err != nil {
+		return nil, fmt.Errorf("query due scheduled posts: %w", err)
+	}
+	var items []Item
+	for rows.Next() {
+		var item Item
+		if err := rows.Scan(&item.ID, &item.Type, &item.Title, &item.Slug, &item.PublishedAt); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("scan due scheduled post: %w", err)
+		}
+		item.Status = StatusPublished
+		if strings.TrimSpace(item.PublishedAt) == "" {
+			item.PublishedAt = nowNano
+		}
+		item.UpdatedAt = nowNano
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, fmt.Errorf("read due scheduled posts: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close due scheduled posts: %w", err)
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+
+	if _, err := tx.ExecContext(ctx, `
 		UPDATE posts
 		SET status = 'published',
 		    published_at = CASE WHEN COALESCE(published_at, '') = '' THEN ? ELSE published_at END,
@@ -61,15 +114,14 @@ func PublishDueScheduled(ctx context.Context, db *sql.DB, now time.Time) (int, e
 		  AND deleted_at IS NULL
 		  AND scheduled_at != ''
 		  AND scheduled_at <= ?
-	`, nowNano, nowNano, nowStr)
-	if err != nil {
-		return 0, fmt.Errorf("publish due scheduled posts: %w", err)
+	`, nowNano, nowNano, nowStr); err != nil {
+		return nil, fmt.Errorf("publish due scheduled posts: %w", err)
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("check scheduled publish count: %w", err)
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit scheduled publish tx: %w", err)
 	}
-	return int(affected), nil
+	return items, nil
 }
 
 func ListRevisions(ctx context.Context, db *sql.DB, postID int64, limit int) ([]Revision, error) {
