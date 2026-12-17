@@ -21,6 +21,7 @@ type apiContentWriteRequest struct {
 	Content        string   `json:"content"`
 	Status         string   `json:"status"`
 	FeaturedImage  string   `json:"featured_image"`
+	LayoutID       int64    `json:"layout_id"`
 	CategoryIDs    []int64  `json:"category_ids"`
 	Tags           []string `json:"tags"`
 	ScheduledAt    string   `json:"scheduled_at"`
@@ -85,7 +86,13 @@ func (h *handler) apiCreateContent(w http.ResponseWriter, r *http.Request, conte
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
+	mcpBodyLimit := int64(maxAPIWriteBodyBytes)
+	if h.media != nil {
+		if mediaLimit := h.media.MaxSize()*4/3 + (1 << 20); mediaLimit > mcpBodyLimit {
+			mcpBodyLimit = mediaLimit
+		}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, mcpBodyLimit)
 	var req apiContentWriteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON")
@@ -102,6 +109,7 @@ func (h *handler) apiCreateContent(w http.ResponseWriter, r *http.Request, conte
 		Content:        req.Content,
 		Status:         status,
 		FeaturedImage:  req.FeaturedImage,
+		LayoutID:       req.LayoutID,
 		CategoryIDs:    req.CategoryIDs,
 		Tags:           strings.Join(req.Tags, ", "),
 		ScheduledAt:    req.ScheduledAt,
@@ -150,7 +158,13 @@ func (h *handler) apiUpdateContent(w http.ResponseWriter, r *http.Request, conte
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "failed to load content")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
+	mcpBodyLimit := int64(maxAPIWriteBodyBytes)
+	if h.media != nil {
+		if mediaLimit := h.media.MaxSize()*4/3 + (1 << 20); mediaLimit > mcpBodyLimit {
+			mcpBodyLimit = mediaLimit
+		}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, mcpBodyLimit)
 	var req apiContentWriteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON")
@@ -190,6 +204,7 @@ func (h *handler) apiUpdateContent(w http.ResponseWriter, r *http.Request, conte
 		Content:        body,
 		Status:         status,
 		FeaturedImage:  req.FeaturedImage,
+		LayoutID:       req.LayoutID,
 		CategoryIDs:    catIDs,
 		Tags:           strings.Join(tags, ", "),
 		ScheduledAt:    req.ScheduledAt,
@@ -205,6 +220,9 @@ func (h *handler) apiUpdateContent(w http.ResponseWriter, r *http.Request, conte
 	}
 	if input.FeaturedImage == "" {
 		input.FeaturedImage = existing.FeaturedImage
+	}
+	if input.LayoutID == 0 {
+		input.LayoutID = existing.LayoutID
 	}
 	if input.SEOTitle == "" {
 		input.SEOTitle = existing.SEOTitle
@@ -284,7 +302,13 @@ func (h *handler) apiCreateCategory(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.requireAPIKey(w, r); !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
+	mcpBodyLimit := int64(maxAPIWriteBodyBytes)
+	if h.media != nil {
+		if mediaLimit := h.media.MaxSize()*4/3 + (1 << 20); mediaLimit > mcpBodyLimit {
+			mcpBodyLimit = mediaLimit
+		}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, mcpBodyLimit)
 	var req apiCategoryWriteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON")
@@ -526,6 +550,58 @@ func (h *handler) apiOpenAPISpec(w http.ResponseWriter, r *http.Request) {
 					"responses": map[string]any{"200": map[string]any{"description": "Site info"}},
 				},
 			},
+			"/api/v1/media": map[string]any{
+				"get": map[string]any{
+					"summary":   "List uploaded media items",
+					"security":  apiKeySecurity,
+					"responses": map[string]any{"200": map[string]any{"description": "Paginated media list"}, "401": map[string]any{"description": "Unauthorized"}},
+				},
+				"post": map[string]any{
+					"summary":     "Upload a media file (multipart/form-data or JSON base64)",
+					"security":    apiKeySecurity,
+					"responses":   map[string]any{"201": map[string]any{"description": "Uploaded media item"}, "400": map[string]any{"description": "Invalid file"}, "401": map[string]any{"description": "Unauthorized"}},
+				},
+			},
+			"/api/v1/media/{id}": map[string]any{
+				"delete": map[string]any{
+					"summary":    "Delete a media item by ID",
+					"security":   apiKeySecurity,
+					"parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer"}}},
+					"responses":  map[string]any{"200": map[string]any{"description": "Deleted"}, "404": map[string]any{"description": "Not found"}},
+				},
+			},
+			"/api/v1/builder/layouts": map[string]any{
+				"get": map[string]any{
+					"summary":   "List Visual Page Builder layouts",
+					"security":  apiKeySecurity,
+					"responses": map[string]any{"200": map[string]any{"description": "Builder layouts"}, "401": map[string]any{"description": "Unauthorized"}},
+				},
+				"post": map[string]any{
+					"summary":   "Create a Visual Page Builder layout",
+					"security":  apiKeySecurity,
+					"responses": map[string]any{"201": map[string]any{"description": "Created layout"}, "400": map[string]any{"description": "Validation error"}},
+				},
+			},
+			"/api/v1/builder/layouts/{id}": map[string]any{
+				"get": map[string]any{
+					"summary":    "Get a Visual Page Builder layout by ID",
+					"security":   apiKeySecurity,
+					"parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer"}}},
+					"responses":  map[string]any{"200": map[string]any{"description": "Builder layout"}, "404": map[string]any{"description": "Not found"}},
+				},
+				"put": map[string]any{
+					"summary":    "Update a Visual Page Builder layout by ID",
+					"security":   apiKeySecurity,
+					"parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer"}}},
+					"responses":  map[string]any{"200": map[string]any{"description": "Updated layout"}, "404": map[string]any{"description": "Not found"}},
+				},
+				"delete": map[string]any{
+					"summary":    "Delete a Visual Page Builder layout by ID",
+					"security":   apiKeySecurity,
+					"parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer"}}},
+					"responses":  map[string]any{"200": map[string]any{"description": "Deleted"}, "404": map[string]any{"description": "Not found"}},
+				},
+			},
 			"/api/v1/openapi.json": map[string]any{
 				"get": map[string]any{
 					"summary":   "OpenAPI 3.1 specification document",
@@ -561,7 +637,7 @@ func (h *handler) apiDocs(w http.ResponseWriter, r *http.Request) {
 <body>
 <h1>Go Content Go! — API v1 Reference</h1>
 <p>Machine-readable schema: <a href="/api/v1/openapi.json"><code>/api/v1/openapi.json</code></a> · AI Index: <a href="/llms.txt"><code>/llms.txt</code></a></p>
-<p>Authenticate write operations and draft previews with <code>X-API-Key: gocg_...</code> or <code>Authorization: Bearer gocg_...</code>.</p>
+<p>Authenticate write operations and draft previews with <code>X-API-Key: gcg_...</code> or <code>Authorization: Bearer gcg_...</code>.</p>
 <table>
 <thead><tr><th>Method</th><th>Endpoint</th><th>Auth</th><th>Description</th></tr></thead>
 <tbody>
@@ -577,6 +653,14 @@ func (h *handler) apiDocs(w http.ResponseWriter, r *http.Request) {
 <tr><td><span class="badge del">DELETE</span></td><td><code>/api/v1/pages/{slug}</code></td><td>API Key</td><td>Trash or permanently delete page</td></tr>
 <tr><td><span class="badge get">GET</span></td><td><code>/api/v1/categories</code></td><td>Public</td><td>List categories</td></tr>
 <tr><td><span class="badge post">POST</span></td><td><code>/api/v1/categories</code></td><td>API Key</td><td>Create a category</td></tr>
+<tr><td><span class="badge get">GET</span></td><td><code>/api/v1/media</code></td><td>API Key</td><td>List uploaded media items (<code>?q=&amp;page=&amp;per_page=</code>)</td></tr>
+<tr><td><span class="badge post">POST</span></td><td><code>/api/v1/media</code></td><td>API Key</td><td>Upload media via <code>multipart/form-data</code> or JSON base64</td></tr>
+<tr><td><span class="badge del">DELETE</span></td><td><code>/api/v1/media/{id}</code></td><td>API Key</td><td>Delete media item by ID</td></tr>
+<tr><td><span class="badge get">GET</span></td><td><code>/api/v1/builder/layouts</code></td><td>API Key</td><td>List Visual Page Builder layouts</td></tr>
+<tr><td><span class="badge post">POST</span></td><td><code>/api/v1/builder/layouts</code></td><td>API Key</td><td>Create a Page Builder layout</td></tr>
+<tr><td><span class="badge get">GET</span></td><td><code>/api/v1/builder/layouts/{id}</code></td><td>API Key</td><td>Get Page Builder layout by ID</td></tr>
+<tr><td><span class="badge put">PUT</span></td><td><code>/api/v1/builder/layouts/{id}</code></td><td>API Key</td><td>Update Page Builder layout by ID</td></tr>
+<tr><td><span class="badge del">DELETE</span></td><td><code>/api/v1/builder/layouts/{id}</code></td><td>API Key</td><td>Delete Page Builder layout by ID</td></tr>
 <tr><td><span class="badge get">GET</span></td><td><code>/api/v1/search?q=</code></td><td>Public</td><td>Full-text search (SQLite FTS5)</td></tr>
 <tr><td><span class="badge get">GET</span></td><td><code>/api/v1/menus/{location}</code></td><td>Public</td><td>Get navigation menu (<code>primary</code> or <code>footer</code>)</td></tr>
 <tr><td><span class="badge get">GET</span></td><td><code>/api/v1/site</code></td><td>Public</td><td>Site identity and SEO defaults</td></tr>
@@ -603,7 +687,13 @@ func (h *handler) mcpHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
+	mcpBodyLimit := int64(maxAPIWriteBodyBytes)
+	if h.media != nil {
+		if mediaLimit := h.media.MaxSize()*4/3 + (1 << 20); mediaLimit > mcpBodyLimit {
+			mcpBodyLimit = mediaLimit
+		}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, mcpBodyLimit)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_body", "failed to read request body")

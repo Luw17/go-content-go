@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +16,9 @@ import (
 	"time"
 
 	"github.com/Luw17/go-content-go/internal/auth"
+	"github.com/Luw17/go-content-go/internal/builder"
 	"github.com/Luw17/go-content-go/internal/content"
+	"github.com/Luw17/go-content-go/internal/media"
 	"github.com/Luw17/go-content-go/internal/navigation"
 	"github.com/Luw17/go-content-go/internal/siteconfig"
 	"github.com/Luw17/go-content-go/internal/webhooks"
@@ -26,6 +29,8 @@ const ProtocolVersion = "2024-11-05"
 type Server struct {
 	db             *sql.DB
 	menus          *navigation.Store
+	builder        *builder.Store
+	media          *media.Store
 	version        string
 	onCacheClear   func()
 	onContentEvent func(event string, item content.Item)
@@ -73,14 +78,24 @@ func NewServer(db *sql.DB, version string) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init navigation store: %w", err)
 	}
+	builderStore, err := builder.NewStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("init builder store: %w", err)
+	}
 	if strings.TrimSpace(version) == "" {
-		version = "3.0.0"
+		version = "3.1.0"
 	}
 	return &Server{
 		db:      db,
 		menus:   menus,
+		builder: builderStore,
 		version: version,
 	}, nil
+}
+
+// SetMediaStore attaches a media.Store so media upload/list/delete MCP tools can manage files.
+func (s *Server) SetMediaStore(store *media.Store) {
+	s.media = store
 }
 
 // SetCallbacks attaches optional cache invalidation and content event callbacks (used by HTTP /mcp).
@@ -366,6 +381,8 @@ func (s *Server) toolSpecs() []toolSpec {
 					"slug":            map[string]any{"type": "string"},
 					"content":         map[string]any{"type": "string", "description": "Markdown content"},
 					"status":          map[string]any{"type": "string", "enum": []string{"draft", "published", "scheduled"}, "default": "draft"},
+					"featured_image":  map[string]any{"type": "string", "description": "Media URL or public path (e.g. /uploads/...)"},
+					"layout_id":       map[string]any{"type": "integer", "description": "Optional Page Builder layout ID"},
 					"tags":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"category_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
 					"seo_title":       map[string]any{"type": "string"},
@@ -387,6 +404,8 @@ func (s *Server) toolSpecs() []toolSpec {
 					"slug":            map[string]any{"type": "string"},
 					"content":         map[string]any{"type": "string"},
 					"status":          map[string]any{"type": "string", "enum": []string{"draft", "published", "scheduled"}},
+					"featured_image":  map[string]any{"type": "string", "description": "Media URL or public path"},
+					"layout_id":       map[string]any{"type": "integer", "description": "Optional Page Builder layout ID"},
 					"tags":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"category_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
 					"seo_title":       map[string]any{"type": "string"},
@@ -439,6 +458,91 @@ func (s *Server) toolSpecs() []toolSpec {
 			Name:        "list_webhooks",
 			Description: "List configured content webhooks and their last delivery status.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			Name:        "list_media",
+			Description: "List uploaded media files with optional search and pagination.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"search": map[string]any{"type": "string"},
+					"page":   map[string]any{"type": "integer", "minimum": 1, "default": 1},
+					"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+				},
+			},
+		},
+		{
+			Name:        "upload_media",
+			Description: "Upload a media file (image/document) encoded as base64 into the media library.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"filename", "content_base64"},
+				"properties": map[string]any{
+					"filename":       map[string]any{"type": "string", "description": "Original file name with extension (e.g. hero.png)"},
+					"content_base64": map[string]any{"type": "string", "description": "Base64-encoded file bytes (optional data URI prefix supported)"},
+					"alt_text":       map[string]any{"type": "string"},
+					"description":    map[string]any{"type": "string"},
+					"folder_id":      map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:        "delete_media",
+			Description: "Delete a media item from the library and storage by ID.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:        "list_builder_layouts",
+			Description: "List all Visual Page Builder layouts.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			Name:        "get_builder_layout",
+			Description: "Get a Visual Page Builder layout and its blocks by ID.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:        "save_builder_layout",
+			Description: "Create or update a Visual Page Builder layout (omit id to create, provide id to update).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"name", "blocks"},
+				"properties": map[string]any{
+					"id":          map[string]any{"type": "integer"},
+					"name":        map[string]any{"type": "string"},
+					"slug":        map[string]any{"type": "string"},
+					"description": map[string]any{"type": "string"},
+					"is_homepage": map[string]any{"type": "boolean"},
+					"blocks": map[string]any{
+						"type":        "array",
+						"description": "Ordered list of Page Builder blocks (hero, posts, form, features, rich_text, cta)",
+						"items":       map[string]any{"type": "object"},
+					},
+				},
+			},
+		},
+		{
+			Name:        "delete_builder_layout",
+			Description: "Delete a Visual Page Builder layout by ID.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{"type": "integer"},
+				},
+			},
 		},
 	}
 }
@@ -544,6 +648,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Slug           string   `json:"slug"`
 			Content        string   `json:"content"`
 			Status         string   `json:"status"`
+			FeaturedImage  string   `json:"featured_image"`
+			LayoutID       int64    `json:"layout_id"`
 			Tags           []string `json:"tags"`
 			CategoryIDs    []int64  `json:"category_ids"`
 			SEOTitle       string   `json:"seo_title"`
@@ -565,6 +671,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Slug:           args.Slug,
 			Content:        args.Content,
 			Status:         args.Status,
+			FeaturedImage:  args.FeaturedImage,
+			LayoutID:       args.LayoutID,
 			Tags:           strings.Join(args.Tags, ", "),
 			CategoryIDs:    args.CategoryIDs,
 			SEOTitle:       args.SEOTitle,
@@ -590,6 +698,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Slug           string   `json:"slug"`
 			Content        string   `json:"content"`
 			Status         string   `json:"status"`
+			FeaturedImage  *string  `json:"featured_image"`
+			LayoutID       *int64   `json:"layout_id"`
 			Tags           []string `json:"tags"`
 			CategoryIDs    []int64  `json:"category_ids"`
 			SEOTitle       string   `json:"seo_title"`
@@ -617,6 +727,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		if strings.TrimSpace(args.Status) == "" {
 			args.Status = existing.Status
+		}
+		featuredImage := existing.FeaturedImage
+		if args.FeaturedImage != nil {
+			featuredImage = *args.FeaturedImage
+		}
+		layoutID := existing.LayoutID
+		if args.LayoutID != nil {
+			layoutID = *args.LayoutID
 		}
 		tags := args.Tags
 		if tags == nil {
@@ -647,6 +765,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Slug:           args.Slug,
 			Content:        args.Content,
 			Status:         args.Status,
+			FeaturedImage:  featuredImage,
+			LayoutID:       layoutID,
 			Tags:           strings.Join(tags, ", "),
 			CategoryIDs:    catIDs,
 			SEOTitle:       seoTitle,
@@ -746,9 +866,145 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		return mustJSON(map[string]any{"webhooks": list}), false
 
+	case "list_media":
+		if s.media == nil {
+			return "media store is not configured", true
+		}
+		var args struct {
+			Search string `json:"search"`
+			Page   int    `json:"page"`
+			Limit  int    `json:"limit"`
+		}
+		_ = json.Unmarshal(rawArgs, &args)
+		if args.Page < 1 {
+			args.Page = 1
+		}
+		if args.Limit < 1 || args.Limit > 100 {
+			args.Limit = 20
+		}
+		items, total, err := s.media.ListFilteredPage(ctx, args.Search, args.Page, args.Limit)
+		if err != nil {
+			return err.Error(), true
+		}
+		return mustJSON(map[string]any{"items": items, "total": total, "page": args.Page, "limit": args.Limit}), false
+
+	case "upload_media":
+		if s.media == nil {
+			return "media store is not configured", true
+		}
+		var args struct {
+			Filename      string `json:"filename"`
+			ContentBase64 string `json:"content_base64"`
+			AltText       string `json:"alt_text"`
+			Description   string `json:"description"`
+			FolderID      int64  `json:"folder_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return "invalid arguments", true
+		}
+		if strings.TrimSpace(args.Filename) == "" || strings.TrimSpace(args.ContentBase64) == "" {
+			return "filename and content_base64 are required", true
+		}
+		decoded, err := decodeBase64Payload(args.ContentBase64)
+		if err != nil {
+			return fmt.Sprintf("invalid base64 content: %v", err), true
+		}
+		item, err := s.media.Save(ctx, args.Filename, args.AltText, args.Description, args.FolderID, bytes.NewReader(decoded))
+		if err != nil {
+			return err.Error(), true
+		}
+		s.notifyCacheClear()
+		return mustJSON(item), false
+
+	case "delete_media":
+		if s.media == nil {
+			return "media store is not configured", true
+		}
+		var args struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil || args.ID <= 0 {
+			return "valid id is required", true
+		}
+		if err := s.media.Delete(ctx, args.ID); err != nil {
+			return err.Error(), true
+		}
+		s.notifyCacheClear()
+		return mustJSON(map[string]any{"deleted": true, "id": args.ID}), false
+
+	case "list_builder_layouts":
+		layouts, err := s.builder.ListLayouts(ctx)
+		if err != nil {
+			return err.Error(), true
+		}
+		return mustJSON(map[string]any{"layouts": layouts}), false
+
+	case "get_builder_layout":
+		var args struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil || args.ID <= 0 {
+			return "valid id is required", true
+		}
+		layout, err := s.builder.GetLayout(ctx, args.ID)
+		if err != nil {
+			return err.Error(), true
+		}
+		return mustJSON(layout), false
+
+	case "save_builder_layout":
+		var args struct {
+			ID          int64           `json:"id"`
+			Name        string          `json:"name"`
+			Slug        string          `json:"slug"`
+			Description string          `json:"description"`
+			IsHomepage  bool            `json:"is_homepage"`
+			Blocks      []builder.Block `json:"blocks"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return "invalid arguments", true
+		}
+		layout, err := s.builder.SaveLayout(ctx, builder.LayoutInput{
+			ID:          args.ID,
+			Name:        args.Name,
+			Slug:        args.Slug,
+			Description: args.Description,
+			Blocks:      args.Blocks,
+			IsHomepage:  args.IsHomepage,
+		})
+		if err != nil {
+			return err.Error(), true
+		}
+		s.notifyCacheClear()
+		return mustJSON(layout), false
+
+	case "delete_builder_layout":
+		var args struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil || args.ID <= 0 {
+			return "valid id is required", true
+		}
+		if err := s.builder.DeleteLayout(ctx, args.ID); err != nil {
+			return err.Error(), true
+		}
+		s.notifyCacheClear()
+		return mustJSON(map[string]any{"deleted": true, "id": args.ID}), false
+
 	default:
 		return fmt.Sprintf("unknown tool: %s", name), true
 	}
+}
+
+func decodeBase64Payload(raw string) ([]byte, error) {
+	raw = strings.TrimSpace(raw)
+	if idx := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && idx != -1 {
+		raw = raw[idx+1:]
+	}
+	if decoded, err := base64.StdEncoding.DecodeString(raw); err == nil {
+		return decoded, nil
+	}
+	return base64.RawStdEncoding.DecodeString(raw)
 }
 
 func (s *Server) readResource(ctx context.Context, uri string) (string, string, error) {

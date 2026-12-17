@@ -23,6 +23,7 @@ import (
 	"github.com/Luw17/go-content-go/internal/content"
 	"github.com/Luw17/go-content-go/internal/database"
 	"github.com/Luw17/go-content-go/internal/mcp"
+	"github.com/Luw17/go-content-go/internal/media"
 	"github.com/Luw17/go-content-go/internal/web"
 	"github.com/Luw17/go-content-go/internal/webhooks"
 )
@@ -354,6 +355,11 @@ func runMCP(args []string, stdin io.Reader, stdout io.Writer) error {
 	srv, err := mcp.NewServer(db, version)
 	if err != nil {
 		return fmt.Errorf("initialize MCP server: %w", err)
+	}
+	if mediaStore, err := media.NewStore(db, cfg.UploadPath, cfg.MaxUploadSize); err == nil {
+		srv.SetMediaStore(mediaStore)
+	} else {
+		slog.Warn("MCP media store unavailable", "error", err)
 	}
 	return srv.ServeStdio(ctx, stdin, stdout)
 }
