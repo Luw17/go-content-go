@@ -637,7 +637,7 @@ func (h *handler) apiDocs(w http.ResponseWriter, r *http.Request) {
 <body>
 <h1>Go Content Go! — API v1 Reference</h1>
 <p>Machine-readable schema: <a href="/api/v1/openapi.json"><code>/api/v1/openapi.json</code></a> · AI Index: <a href="/llms.txt"><code>/llms.txt</code></a></p>
-<p>Authenticate write operations and draft previews with <code>X-API-Key: gocg_...</code> or <code>Authorization: Bearer gocg_...</code>.</p>
+<p>Authenticate write operations and draft previews with <code>X-API-Key: gcg_...</code> or <code>Authorization: Bearer gcg_...</code>.</p>
 <table>
 <thead><tr><th>Method</th><th>Endpoint</th><th>Auth</th><th>Description</th></tr></thead>
 <tbody>

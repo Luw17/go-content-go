@@ -34,7 +34,7 @@ func CreateAPIKey(ctx context.Context, db *sql.DB, name string, createdBy int64)
 	if _, err := rand.Read(raw); err != nil {
 		return APIKey{}, "", fmt.Errorf("generate API key: %w", err)
 	}
-	plaintext := "gocg_" + hex.EncodeToString(raw)
+	plaintext := "gcg_" + hex.EncodeToString(raw)
 	prefix := plaintext[:12]
 	sum := sha256.Sum256([]byte(plaintext))
 	keyHash := hex.EncodeToString(sum[:])
@@ -108,7 +108,7 @@ func ValidateAPIKey(ctx context.Context, db *sql.DB, rawKey string) (bool, error
 
 func ValidateAPIKeyWithUser(ctx context.Context, db *sql.DB, rawKey string) (int64, bool, error) {
 	rawKey = strings.TrimSpace(rawKey)
-	if !strings.HasPrefix(rawKey, "gocg_") || len(rawKey) < 20 {
+	if (!strings.HasPrefix(rawKey, "gcg_") && !strings.HasPrefix(rawKey, "gocg_")) || len(rawKey) < 20 {
 		return 0, false, nil
 	}
 	sum := sha256.Sum256([]byte(rawKey))
