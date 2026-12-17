@@ -219,10 +219,18 @@ Este roadmap detalha as fases de desenvolvimento focadas em transformar o core r
 - [x] Importador/Exportador (Markdown, WordPress WXR, JSON).
 - [x] Padronizar logs em `slog`, remover código morto (`adminPlaceholder`) e avaliar runtime WASM (`wazero`).
 
-### Onda 4 — Plataforma Dev-First & Pronta para IA (`gcg` v3.0.0)
+### Onda 4 — Plataforma Dev-First & Pronta para IA (`gcg` v3.0.0 / v3.0.1)
 - [x] Padronizar binário/CLI como `gcg` com aliases `GCG_*` e subcomandos operacionais (`serve`, `version`, `backup`, `reset-password`, `disable-2fa`, `mcp`).
 - [x] Endpoints `/llms.txt` e `/llms-full.txt` nativos e cacheados para indexação estruturada por agentes de IA.
-- [x] MCP Server nativo embutido no `gcg` (`gcg mcp`) para agentes criarem e gerenciarem conteúdo, páginas, categorias, menus e configurações via stdio.
+- [x] MCP Server nativo embutido no `gcg` (`gcg mcp` local/remoto via `--url`/`--api-key` e endpoint HTTP `POST /mcp`) para agentes criarem e gerenciarem conteúdo, páginas, categorias, menus e configurações.
 - [x] Webhooks de conteúdo (`post.published`, `post.updated`, `post.deleted`, `page.*`) com assinatura HMAC-SHA256, proteção SSRF e painel em `/admin/settings`.
 - [x] API REST Headless completa (leitura + escrita autenticada por API Key), especificação OpenAPI 3.1 (`/api/v1/openapi.json` e `/api/v1/docs`) e 3 plugins Lua oficiais de referência em `examples/plugins/`.
-- [x] Pipeline CI/CD no GitHub Actions com release automática de binários multiplataforma e imagem Docker multi-arch no GHCR.
+- [x] Pipeline CI/CD no GitHub Actions com release automática de binários multiplataforma e imagem Docker multi-arch pública no GHCR.
+
+### Onda 5 — Deploy Zero-Setup no Docker, Editorial & MCP v2 (`v3.1+`)
+- [x] **Volume único no Docker (`GCG_DATA_DIR`)**: unificar banco, uploads, backups, temas e plugins sob um único diretório raiz (ex.: `/app/data`) mantendo compatibilidade com as variáveis `GCG_*` individuais, reduzindo o deploy de 5 volumes para 1.
+- [x] **Auto-preenchimento de `site_url` no `/admin/setup`**: detectar automaticamente o domínio/esquema (`Host` + `X-Forwarded-Proto`) na primeira configuração (editável pelo admin).
+- [x] **Template Compose/1-clique pronto para produção**: `compose.yaml` enxuto apontando direto para `ghcr.io/luw17/go-content-go:latest` (sem necessidade de clonar o repositório para build).
+- [ ] **Tabelas Markdown (GFM)**: habilitar `extension.Table` no Goldmark e `AllowTables` na sanitização HTML (`bluemonday`).
+- [ ] **Webhooks v2**: disparar `post.published`/`page.published` também na publicação agendada (`scheduled_at`) e adicionar botão "Enviar teste" no painel de `/admin/settings`.
+- [ ] **MCP v2 & Write API de Mídia/Builder**: expor upload de mídia e gerenciamento de layouts do Page Builder via API REST e ferramentas MCP.

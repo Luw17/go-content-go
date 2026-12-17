@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -28,6 +29,7 @@ const (
 // Config contains the runtime settings for the application.
 type Config struct {
 	Address         string
+	DataDir         string
 	DatabasePath    string
 	UploadPath      string
 	MaxUploadSize   int64
@@ -45,6 +47,7 @@ func Load(args []string) (Config, error) {
 	flags := flag.NewFlagSet("gcg", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	addressFlag := flags.String("addr", defaultAddress, "HTTP listen address")
+	dataDirFlag := flags.String("data-dir", "", "unified root directory for database, uploads, backups, themes, and plugins")
 	databaseFlag := flags.String("db", defaultDatabase, "SQLite database path")
 	envFileFlag := flags.String("env-file", defaultEnvFilePath, "optional dotenv file path")
 	uploadPathFlag := flags.String("uploads", defaultUploadPath, "media upload directory")
@@ -75,11 +78,26 @@ func Load(args []string) (Config, error) {
 	}
 
 	address := resolveAddress(flags, *addressFlag, dotenv)
-	databasePath := setting(flags, "db", *databaseFlag, dotenv, "GCG_DB", "GO_CONTENT_GO_DB")
-	uploadPath := setting(flags, "uploads", *uploadPathFlag, dotenv, "GCG_UPLOADS", "GO_CONTENT_GO_UPLOADS")
-	themesPath := setting(flags, "themes", *themesPathFlag, dotenv, "GCG_THEMES", "GO_CONTENT_GO_THEMES")
-	pluginsPath := setting(flags, "plugins", *pluginsPathFlag, dotenv, "GCG_PLUGINS", "GO_CONTENT_GO_PLUGINS")
-	backupsPath := setting(flags, "backups", *backupsPathFlag, dotenv, "GCG_BACKUPS", "GO_CONTENT_GO_BACKUPS")
+	dataDir := strings.TrimSpace(setting(flags, "data-dir", *dataDirFlag, dotenv, "GCG_DATA_DIR", "GO_CONTENT_GO_DATA_DIR"))
+
+	dbFallback := defaultDatabase
+	uploadsFallback := defaultUploadPath
+	themesFallback := defaultThemesPath
+	pluginsFallback := defaultPluginsPath
+	backupsFallback := defaultBackupPath
+	if dataDir != "" {
+		dbFallback = filepath.Join(dataDir, "go-content-go.db")
+		uploadsFallback = filepath.Join(dataDir, "uploads")
+		themesFallback = filepath.Join(dataDir, "themes")
+		pluginsFallback = filepath.Join(dataDir, "plugins")
+		backupsFallback = filepath.Join(dataDir, "backups")
+	}
+
+	databasePath := settingWithDefault(flags, "db", *databaseFlag, dbFallback, dotenv, "GCG_DB", "GO_CONTENT_GO_DB")
+	uploadPath := settingWithDefault(flags, "uploads", *uploadPathFlag, uploadsFallback, dotenv, "GCG_UPLOADS", "GO_CONTENT_GO_UPLOADS")
+	themesPath := settingWithDefault(flags, "themes", *themesPathFlag, themesFallback, dotenv, "GCG_THEMES", "GO_CONTENT_GO_THEMES")
+	pluginsPath := settingWithDefault(flags, "plugins", *pluginsPathFlag, pluginsFallback, dotenv, "GCG_PLUGINS", "GO_CONTENT_GO_PLUGINS")
+	backupsPath := settingWithDefault(flags, "backups", *backupsPathFlag, backupsFallback, dotenv, "GCG_BACKUPS", "GO_CONTENT_GO_BACKUPS")
 
 	maxUploadSize := *maxUploadSizeFlag
 	if !wasFlagSet(flags, "max-upload-size") {
@@ -131,6 +149,7 @@ func Load(args []string) (Config, error) {
 
 	return Config{
 		Address:         address,
+		DataDir:         dataDir,
 		DatabasePath:    databasePath,
 		UploadPath:      uploadPath,
 		MaxUploadSize:   maxUploadSize,
@@ -187,13 +206,17 @@ func parseTrustedProxyList(raw string) ([]string, error) {
 }
 
 func setting(flags *flag.FlagSet, flagName, flagValue string, dotenv map[string]string, envNames ...string) string {
+	return settingWithDefault(flags, flagName, flagValue, flagValue, dotenv, envNames...)
+}
+
+func settingWithDefault(flags *flag.FlagSet, flagName, flagValue, fallback string, dotenv map[string]string, envNames ...string) string {
 	if wasFlagSet(flags, flagName) {
 		return flagValue
 	}
 	if value, _, ok := lookupSetting(dotenv, envNames...); ok {
 		return value
 	}
-	return flagValue
+	return fallback
 }
 
 func lookupEnvAny(names ...string) (string, bool) {

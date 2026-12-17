@@ -77,8 +77,8 @@ Usage:
   gcg help                                   Show this help message
 
 Environment variables:
-  GCG_ADDR / GCG_PORT, GCG_DB, GCG_UPLOADS, GCG_BACKUPS, GCG_BACKUP_RETENTION,
-  GCG_THEMES, GCG_PLUGINS, GCG_API_RATE_LIMIT, GCG_TRUSTED_PROXIES
+  GCG_ADDR / GCG_PORT, GCG_DATA_DIR, GCG_DB, GCG_UPLOADS, GCG_BACKUPS,
+  GCG_BACKUP_RETENTION, GCG_THEMES, GCG_PLUGINS, GCG_API_RATE_LIMIT, GCG_TRUSTED_PROXIES
   (all GO_CONTENT_GO_* variables remain supported for backwards compatibility)
 `, version)
 }
