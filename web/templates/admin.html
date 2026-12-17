@@ -989,6 +989,10 @@
                         <span class="muted"><code>{{.URL}}</code> · eventos: <code>{{.Events}}</code> · {{if .Active}}ativo{{else}}pausado{{end}}{{if .LastTriggeredAt}} · último HTTP: {{.LastStatus}}{{end}}{{if .LastError}} · erro: {{.LastError}}{{end}}</span>
                       </div>
                       <div class="button-group">
+                        <form method="post" action="/admin/settings/webhooks/{{.ID}}/test">
+                          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                          <button class="button" type="submit">Enviar teste</button>
+                        </form>
                         <form method="post" action="/admin/settings/webhooks/{{.ID}}/toggle">
                           <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                           <button class="button" type="submit">{{if .Active}}Pausar{{else}}Ativar{{end}}</button>

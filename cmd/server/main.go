@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -23,6 +24,7 @@ import (
 	"github.com/Luw17/go-content-go/internal/database"
 	"github.com/Luw17/go-content-go/internal/mcp"
 	"github.com/Luw17/go-content-go/internal/web"
+	"github.com/Luw17/go-content-go/internal/webhooks"
 )
 
 var version = "3.0.1-dev"
@@ -147,13 +149,14 @@ func runServe(args []string) error {
 			case <-shutdownContext.Done():
 				return
 			case <-ticker.C:
-				if published, err := content.PublishDueScheduled(shutdownContext, db, time.Now()); err != nil && shutdownContext.Err() == nil {
+				if published, err := content.PublishDueScheduledItems(shutdownContext, db, time.Now()); err != nil && shutdownContext.Err() == nil {
 					slog.Error("publish scheduled content", "error", err)
-				} else if published > 0 {
+				} else if len(published) > 0 {
 					if clearer, ok := handler.(interface{ ClearCache() }); ok {
 						clearer.ClearCache()
 					}
-					slog.Info("published scheduled content", "count", published)
+					dispatchScheduledWebhooks(shutdownContext, db, published)
+					slog.Info("published scheduled content", "count", len(published))
 				}
 			}
 		}
@@ -368,4 +371,25 @@ func loadAdminCLIConfig(dbFlag, envFileFlag string) (config.Config, error) {
 		return config.Config{}, fmt.Errorf("load configuration: %w", err)
 	}
 	return cfg, nil
+}
+
+func dispatchScheduledWebhooks(ctx context.Context, db *sql.DB, items []content.Item) {
+	for _, item := range items {
+		event := webhooks.EventPostPublished
+		if item.Type == content.TypePage {
+			event = webhooks.EventPagePublished
+		}
+		payload := map[string]any{
+			"id":           item.ID,
+			"type":         item.Type,
+			"title":        item.Title,
+			"slug":         item.Slug,
+			"status":       item.Status,
+			"published_at": item.PublishedAt,
+			"updated_at":   item.UpdatedAt,
+		}
+		dispatchCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		webhooks.Dispatch(dispatchCtx, db, event, payload)
+		cancel()
+	}
 }

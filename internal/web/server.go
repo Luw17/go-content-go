@@ -361,6 +361,7 @@ func NewHandler(db *sql.DB, options ...Options) (http.Handler, error) {
 	mux.HandleFunc("POST /admin/settings/api-keys", h.createAPIKey)
 	mux.HandleFunc("POST /admin/settings/api-keys/{id}/delete", h.deleteAPIKey)
 	mux.HandleFunc("POST /admin/settings/webhooks", h.createWebhook)
+	mux.HandleFunc("POST /admin/settings/webhooks/{id}/test", h.testWebhook)
 	mux.HandleFunc("POST /admin/settings/webhooks/{id}/toggle", h.toggleWebhook)
 	mux.HandleFunc("POST /admin/settings/webhooks/{id}/delete", h.deleteWebhook)
 	mux.HandleFunc("POST /admin/settings/backup", h.createBackup)

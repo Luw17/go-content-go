@@ -140,6 +140,10 @@ func (h *handler) settings(w http.ResponseWriter, r *http.Request) {
 		page.Notice = "Chave de API revogada."
 	} else if r.URL.Query().Get("webhook") == "created" {
 		page.Notice = "Webhook de conteúdo cadastrado."
+	} else if r.URL.Query().Get("webhook") == "tested" {
+		page.Notice = "Evento de teste enviado com sucesso ao webhook."
+	} else if r.URL.Query().Get("webhook") == "test_failed" {
+		page.Error = "Falha ao entregar o evento de teste do webhook. Verifique o status e o erro registrados abaixo."
 	} else if r.URL.Query().Get("webhook") == "toggled" {
 		page.Notice = "Status do webhook atualizado."
 	} else if r.URL.Query().Get("webhook") == "deleted" {
@@ -639,6 +643,29 @@ func (h *handler) createWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin/settings?webhook=created", http.StatusSeeOther)
+}
+
+func (h *handler) testWebhook(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	_, err = webhooks.SendTest(ctx, h.db, id)
+	if errors.Is(err, webhooks.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Redirect(w, r, "/admin/settings?webhook=test_failed", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/settings?webhook=tested", http.StatusSeeOther)
 }
 
 func (h *handler) toggleWebhook(w http.ResponseWriter, r *http.Request) {

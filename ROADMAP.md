@@ -231,6 +231,6 @@ Este roadmap detalha as fases de desenvolvimento focadas em transformar o core r
 - [x] **Volume único no Docker (`GCG_DATA_DIR`)**: unificar banco, uploads, backups, temas e plugins sob um único diretório raiz (ex.: `/app/data`) mantendo compatibilidade com as variáveis `GCG_*` individuais, reduzindo o deploy de 5 volumes para 1.
 - [x] **Auto-preenchimento de `site_url` no `/admin/setup`**: detectar automaticamente o domínio/esquema (`Host` + `X-Forwarded-Proto`) na primeira configuração (editável pelo admin).
 - [x] **Template Compose/1-clique pronto para produção**: `compose.yaml` enxuto apontando direto para `ghcr.io/luw17/go-content-go:latest` (sem necessidade de clonar o repositório para build).
-- [ ] **Tabelas Markdown (GFM)**: habilitar `extension.Table` no Goldmark e `AllowTables` na sanitização HTML (`bluemonday`).
-- [ ] **Webhooks v2**: disparar `post.published`/`page.published` também na publicação agendada (`scheduled_at`) e adicionar botão "Enviar teste" no painel de `/admin/settings`.
+- [x] **Tabelas Markdown (GFM)**: habilitar `extension.Table` no Goldmark e `AllowTables` na sanitização HTML (`bluemonday`).
+- [x] **Webhooks v2**: disparar `post.published`/`page.published` também na publicação agendada (`scheduled_at`) e adicionar botão "Enviar teste" no painel de `/admin/settings`.
 - [ ] **MCP v2 & Write API de Mídia/Builder**: expor upload de mídia e gerenciamento de layouts do Page Builder via API REST e ferramentas MCP.
