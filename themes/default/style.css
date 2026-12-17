@@ -424,16 +424,46 @@ a:focus-visible {
 }
 
 .article-content table {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-collapse: collapse;
-  font-size: 0.9em;
+  margin: 1.5rem 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 
 .article-content th,
 .article-content td {
-  padding: 0.55rem;
+  padding: 0.65rem 0.9rem;
   border-bottom: 1px solid var(--border);
   text-align: left;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.article-content th {
+  font-weight: 600;
+  white-space: nowrap;
+  background: rgba(127, 127, 127, 0.08);
+}
+
+.article-content td {
+  white-space: nowrap;
+}
+
+.article-content td:first-child {
+  white-space: normal;
+  min-width: 12rem;
+}
+
+.article-content tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .article-tags {
