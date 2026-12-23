@@ -36,6 +36,27 @@ type apiContentWriteRequest struct {
 	Noindex        bool     `json:"noindex"`
 }
 
+type apiContentUpdateRequest struct {
+	Title          *string  `json:"title"`
+	Slug           *string  `json:"slug"`
+	Content        *string  `json:"content"`
+	Status         *string  `json:"status"`
+	FeaturedImage  *string  `json:"featured_image"`
+	LayoutID       *int64   `json:"layout_id"`
+	CategoryIDs    []int64  `json:"category_ids"`
+	Tags           []string `json:"tags"`
+	ScheduledAt    *string  `json:"scheduled_at"`
+	SEOTitle       *string  `json:"seo_title"`
+	SEODescription *string  `json:"seo_description"`
+	CanonicalURL   *string  `json:"canonical_url"`
+	OGTitle        *string  `json:"og_title"`
+	OGDescription  *string  `json:"og_description"`
+	OGImage        *string  `json:"og_image"`
+	TwitterCard    *string  `json:"twitter_card"`
+	SchemaType     *string  `json:"schema_type"`
+	Noindex        *bool    `json:"noindex"`
+}
+
 type apiCategoryWriteRequest struct {
 	Name      string  `json:"name"`
 	ParentID  int64   `json:"parent_id"`
@@ -86,13 +107,7 @@ func (h *handler) apiCreateContent(w http.ResponseWriter, r *http.Request, conte
 	if !ok {
 		return
 	}
-	mcpBodyLimit := int64(maxAPIWriteBodyBytes)
-	if h.media != nil {
-		if mediaLimit := h.media.MaxSize()*4/3 + (1 << 20); mediaLimit > mcpBodyLimit {
-			mcpBodyLimit = mediaLimit
-		}
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, mcpBodyLimit)
+	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
 	var req apiContentWriteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON")
@@ -158,33 +173,27 @@ func (h *handler) apiUpdateContent(w http.ResponseWriter, r *http.Request, conte
 		writeAPIError(w, http.StatusInternalServerError, "internal_error", "failed to load content")
 		return
 	}
-	mcpBodyLimit := int64(maxAPIWriteBodyBytes)
-	if h.media != nil {
-		if mediaLimit := h.media.MaxSize()*4/3 + (1 << 20); mediaLimit > mcpBodyLimit {
-			mcpBodyLimit = mediaLimit
-		}
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, mcpBodyLimit)
-	var req apiContentWriteRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
+	var req apiContentUpdateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON")
 		return
 	}
-	title := req.Title
-	if strings.TrimSpace(title) == "" {
-		title = existing.Title
+	title := existing.Title
+	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
+		title = *req.Title
 	}
-	slug := req.Slug
-	if strings.TrimSpace(slug) == "" {
-		slug = existing.Slug
+	slug := existing.Slug
+	if req.Slug != nil && strings.TrimSpace(*req.Slug) != "" {
+		slug = *req.Slug
 	}
-	status := strings.TrimSpace(req.Status)
-	if status == "" {
-		status = existing.Status
+	status := existing.Status
+	if req.Status != nil && strings.TrimSpace(*req.Status) != "" {
+		status = strings.TrimSpace(*req.Status)
 	}
-	body := req.Content
-	if body == "" {
-		body = existing.Content
+	body := existing.Content
+	if req.Content != nil {
+		body = *req.Content
 	}
 	catIDs := req.CategoryIDs
 	if catIDs == nil {
@@ -196,6 +205,54 @@ func (h *handler) apiUpdateContent(w http.ResponseWriter, r *http.Request, conte
 	if tags == nil {
 		tags = existing.Tags
 	}
+	featuredImage := existing.FeaturedImage
+	if req.FeaturedImage != nil {
+		featuredImage = *req.FeaturedImage
+	}
+	layoutID := existing.LayoutID
+	if req.LayoutID != nil {
+		layoutID = *req.LayoutID
+	}
+	scheduledAt := existing.ScheduledAt
+	if req.ScheduledAt != nil {
+		scheduledAt = *req.ScheduledAt
+	}
+	seoTitle := existing.SEOTitle
+	if req.SEOTitle != nil {
+		seoTitle = *req.SEOTitle
+	}
+	seoDescription := existing.SEODescription
+	if req.SEODescription != nil {
+		seoDescription = *req.SEODescription
+	}
+	canonicalURL := existing.CanonicalURL
+	if req.CanonicalURL != nil {
+		canonicalURL = *req.CanonicalURL
+	}
+	ogTitle := existing.OGTitle
+	if req.OGTitle != nil {
+		ogTitle = *req.OGTitle
+	}
+	ogDescription := existing.OGDescription
+	if req.OGDescription != nil {
+		ogDescription = *req.OGDescription
+	}
+	ogImage := existing.OGImage
+	if req.OGImage != nil {
+		ogImage = *req.OGImage
+	}
+	twitterCard := existing.TwitterCard
+	if req.TwitterCard != nil {
+		twitterCard = *req.TwitterCard
+	}
+	schemaType := existing.SchemaType
+	if req.SchemaType != nil {
+		schemaType = *req.SchemaType
+	}
+	noindex := existing.Noindex
+	if req.Noindex != nil {
+		noindex = *req.Noindex
+	}
 	input := content.Input{
 		ID:             existing.ID,
 		Type:           contentType,
@@ -203,38 +260,20 @@ func (h *handler) apiUpdateContent(w http.ResponseWriter, r *http.Request, conte
 		Slug:           slug,
 		Content:        body,
 		Status:         status,
-		FeaturedImage:  req.FeaturedImage,
-		LayoutID:       req.LayoutID,
+		FeaturedImage:  featuredImage,
+		LayoutID:       layoutID,
 		CategoryIDs:    catIDs,
 		Tags:           strings.Join(tags, ", "),
-		ScheduledAt:    req.ScheduledAt,
-		SEOTitle:       req.SEOTitle,
-		SEODescription: req.SEODescription,
-		CanonicalURL:   req.CanonicalURL,
-		OGTitle:        req.OGTitle,
-		OGDescription:  req.OGDescription,
-		OGImage:        req.OGImage,
-		TwitterCard:    req.TwitterCard,
-		SchemaType:     req.SchemaType,
-		Noindex:        req.Noindex,
-	}
-	if input.FeaturedImage == "" {
-		input.FeaturedImage = existing.FeaturedImage
-	}
-	if input.LayoutID == 0 {
-		input.LayoutID = existing.LayoutID
-	}
-	if input.SEOTitle == "" {
-		input.SEOTitle = existing.SEOTitle
-	}
-	if input.SEODescription == "" {
-		input.SEODescription = existing.SEODescription
-	}
-	if input.CanonicalURL == "" {
-		input.CanonicalURL = existing.CanonicalURL
-	}
-	if input.OGImage == "" {
-		input.OGImage = existing.OGImage
+		ScheduledAt:    scheduledAt,
+		SEOTitle:       seoTitle,
+		SEODescription: seoDescription,
+		CanonicalURL:   canonicalURL,
+		OGTitle:        ogTitle,
+		OGDescription:  ogDescription,
+		OGImage:        ogImage,
+		TwitterCard:    twitterCard,
+		SchemaType:     schemaType,
+		Noindex:        noindex,
 	}
 	updated, err := content.Save(r.Context(), h.db, input, userID)
 	if errors.Is(err, content.ErrInvalidInput) {
@@ -302,13 +341,7 @@ func (h *handler) apiCreateCategory(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.requireAPIKey(w, r); !ok {
 		return
 	}
-	mcpBodyLimit := int64(maxAPIWriteBodyBytes)
-	if h.media != nil {
-		if mediaLimit := h.media.MaxSize()*4/3 + (1 << 20); mediaLimit > mcpBodyLimit {
-			mcpBodyLimit = mediaLimit
-		}
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, mcpBodyLimit)
+	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
 	var req apiCategoryWriteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON")
@@ -403,7 +436,8 @@ func (h *handler) apiOpenAPISpec(w http.ResponseWriter, r *http.Request) {
 						"content":              map[string]any{"type": "string"},
 						"content_html":         map[string]any{"type": "string"},
 						"summary":              map[string]any{"type": "string"},
-						"status":               map[string]any{"type": "string", "enum": []string{"draft", "published", "scheduled"}},
+						"status":               map[string]any{"type": "string", "enum": []string{"draft", "published"}},
+						"scheduled_at":         map[string]any{"type": "string"},
 						"featured_image":       map[string]any{"type": "string"},
 						"author":               map[string]any{"type": "string"},
 						"categories":           map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Category"}},
@@ -420,7 +454,8 @@ func (h *handler) apiOpenAPISpec(w http.ResponseWriter, r *http.Request) {
 						"title":           map[string]any{"type": "string"},
 						"slug":            map[string]any{"type": "string"},
 						"content":         map[string]any{"type": "string", "description": "Markdown source"},
-						"status":          map[string]any{"type": "string", "enum": []string{"draft", "published", "scheduled"}},
+						"status":          map[string]any{"type": "string", "enum": []string{"draft", "published"}},
+						"scheduled_at":    map[string]any{"type": "string", "description": "Optional RFC3339 UTC timestamp to schedule a draft for automatic publishing"},
 						"featured_image":  map[string]any{"type": "string"},
 						"category_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
 						"tags":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -621,18 +656,7 @@ func (h *handler) apiDocs(w http.ResponseWriter, r *http.Request) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go Content Go! — API v1 Reference</title>
-<style>
-  body { font-family: system-ui, -apple-system, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1f2937; }
-  h1, h2 { color: #111827; }
-  code { background: #f3f4f6; padding: 0.15rem 0.35rem; border-radius: 4px; font-size: 0.92em; }
-  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
-  th, td { text-align: left; border-bottom: 1px solid #e5e7eb; padding: 0.55rem 0.5rem; }
-  .badge { display: inline-block; padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 600; font-size: 0.8em; }
-  .get { background: #dbeafe; color: #1e40af; }
-  .post { background: #dcfce7; color: #166534; }
-  .put { background: #fef3c7; color: #92400e; }
-  .del { background: #fee2e2; color: #991b1b; }
-</style>
+<link rel="stylesheet" href="/static/api-docs.css">
 </head>
 <body>
 <h1>Go Content Go! — API v1 Reference</h1>

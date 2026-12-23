@@ -21,6 +21,7 @@ import (
 
 	"github.com/Luw17/go-content-go/internal/builder"
 	"github.com/Luw17/go-content-go/internal/siteconfig"
+	"github.com/Luw17/go-content-go/internal/webhooks"
 )
 
 var allowPrivateWebhookTargetsForTest = false
@@ -135,52 +136,11 @@ func sendFormWebhook(ctx context.Context, rawURL string, sub builder.FormSubmiss
 }
 
 func safeWebhookHTTPClient(allowPrivate bool) (*http.Client, *http.Transport) {
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-			if err != nil {
-				return nil, err
-			}
-			if len(ips) == 0 {
-				return nil, errors.New("webhook host resolved to no IP addresses")
-			}
-			for _, ip := range ips {
-				if !allowPrivate && isBlockedWebhookIP(ip) {
-					return nil, fmt.Errorf("webhook target IP %s is blocked", ip.String())
-				}
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-		},
-	}
-	client := &http.Client{
-		Timeout:   5 * time.Second,
-		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 3 {
-				return errors.New("too many webhook redirects")
-			}
-			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
-				return errors.New("unsupported webhook redirect scheme")
-			}
-			return nil
-		},
-	}
-	return client, transport
+	return webhooks.SafeHTTPClient(allowPrivate)
 }
 
 func isBlockedWebhookIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified()
+	return webhooks.IsBlockedIP(ip)
 }
 
 func sendFormSMTP(ctx context.Context, settings siteconfig.Settings, sub builder.FormSubmission) error {

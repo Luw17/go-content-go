@@ -266,6 +266,7 @@ func (h *handler) renderTheme(w http.ResponseWriter, r *http.Request, templateNa
 	}
 	seoParams.Site = settings
 	seoParams.Request = r
+	seoParams.BaseURL = h.publicBaseURL(settings, r)
 	seoHTML := seo.RenderHTML(seoParams)
 
 	contextMap := map[string]any{

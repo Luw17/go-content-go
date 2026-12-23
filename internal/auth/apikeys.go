@@ -114,7 +114,12 @@ func ValidateAPIKeyWithUser(ctx context.Context, db *sql.DB, rawKey string) (int
 	sum := sha256.Sum256([]byte(rawKey))
 	keyHash := hex.EncodeToString(sum[:])
 	var id, createdBy int64
-	err := db.QueryRowContext(ctx, `SELECT id, created_by FROM api_keys WHERE key_hash = ?`, keyHash).Scan(&id, &createdBy)
+	err := db.QueryRowContext(ctx, `
+		SELECT k.id, k.created_by
+		FROM api_keys k
+		INNER JOIN users u ON u.id = k.created_by
+		WHERE k.key_hash = ? AND u.active = 1
+	`, keyHash).Scan(&id, &createdBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}

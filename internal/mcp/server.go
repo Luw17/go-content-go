@@ -380,7 +380,8 @@ func (s *Server) toolSpecs() []toolSpec {
 					"title":           map[string]any{"type": "string"},
 					"slug":            map[string]any{"type": "string"},
 					"content":         map[string]any{"type": "string", "description": "Markdown content"},
-					"status":          map[string]any{"type": "string", "enum": []string{"draft", "published", "scheduled"}, "default": "draft"},
+					"status":          map[string]any{"type": "string", "enum": []string{"draft", "published"}, "default": "draft"},
+					"scheduled_at":    map[string]any{"type": "string", "description": "Optional RFC3339 UTC timestamp to schedule a draft for automatic publishing"},
 					"featured_image":  map[string]any{"type": "string", "description": "Media URL or public path (e.g. /uploads/...)"},
 					"layout_id":       map[string]any{"type": "integer", "description": "Optional Page Builder layout ID"},
 					"tags":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -403,7 +404,8 @@ func (s *Server) toolSpecs() []toolSpec {
 					"title":           map[string]any{"type": "string"},
 					"slug":            map[string]any{"type": "string"},
 					"content":         map[string]any{"type": "string"},
-					"status":          map[string]any{"type": "string", "enum": []string{"draft", "published", "scheduled"}},
+					"status":          map[string]any{"type": "string", "enum": []string{"draft", "published"}},
+					"scheduled_at":    map[string]any{"type": "string", "description": "Optional RFC3339 UTC timestamp to schedule a draft for automatic publishing"},
 					"featured_image":  map[string]any{"type": "string", "description": "Media URL or public path"},
 					"layout_id":       map[string]any{"type": "integer", "description": "Optional Page Builder layout ID"},
 					"tags":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -648,6 +650,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Slug           string   `json:"slug"`
 			Content        string   `json:"content"`
 			Status         string   `json:"status"`
+			ScheduledAt    string   `json:"scheduled_at"`
 			FeaturedImage  string   `json:"featured_image"`
 			LayoutID       int64    `json:"layout_id"`
 			Tags           []string `json:"tags"`
@@ -671,6 +674,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Slug:           args.Slug,
 			Content:        args.Content,
 			Status:         args.Status,
+			ScheduledAt:    args.ScheduledAt,
 			FeaturedImage:  args.FeaturedImage,
 			LayoutID:       args.LayoutID,
 			Tags:           strings.Join(args.Tags, ", "),
@@ -698,6 +702,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Slug           string   `json:"slug"`
 			Content        string   `json:"content"`
 			Status         string   `json:"status"`
+			ScheduledAt    *string  `json:"scheduled_at"`
 			FeaturedImage  *string  `json:"featured_image"`
 			LayoutID       *int64   `json:"layout_id"`
 			Tags           []string `json:"tags"`
@@ -758,6 +763,10 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if seoDesc == "" {
 			seoDesc = existing.SEODescription
 		}
+		scheduledAt := existing.ScheduledAt
+		if args.ScheduledAt != nil {
+			scheduledAt = *args.ScheduledAt
+		}
 		updated, err := content.Save(ctx, s.db, content.Input{
 			ID:             existing.ID,
 			Type:           args.Type,
@@ -765,6 +774,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Slug:           args.Slug,
 			Content:        args.Content,
 			Status:         args.Status,
+			ScheduledAt:    scheduledAt,
 			FeaturedImage:  featuredImage,
 			LayoutID:       layoutID,
 			Tags:           strings.Join(tags, ", "),

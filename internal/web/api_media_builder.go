@@ -43,6 +43,14 @@ type apiBuilderLayoutWriteRequest struct {
 	Blocks      []builder.Block `json:"blocks"`
 }
 
+type apiBuilderLayoutUpdateRequest struct {
+	Name        *string         `json:"name"`
+	Slug        *string         `json:"slug"`
+	Description *string         `json:"description"`
+	IsHomepage  *bool           `json:"is_homepage"`
+	Blocks      []builder.Block `json:"blocks"`
+}
+
 type apiBuilderLayoutResponse struct {
 	ID          int64           `json:"id"`
 	Name        string          `json:"name"`
@@ -324,18 +332,26 @@ func (h *handler) apiUpdateBuilderLayout(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxAPIWriteBodyBytes)
-	var req apiBuilderLayoutWriteRequest
+	var req apiBuilderLayoutUpdateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON")
 		return
 	}
-	name := req.Name
-	if strings.TrimSpace(name) == "" {
-		name = existing.Name
+	name := existing.Name
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		name = *req.Name
 	}
-	slug := req.Slug
-	if strings.TrimSpace(slug) == "" {
-		slug = existing.Slug
+	slug := existing.Slug
+	if req.Slug != nil && strings.TrimSpace(*req.Slug) != "" {
+		slug = *req.Slug
+	}
+	description := existing.Description
+	if req.Description != nil {
+		description = *req.Description
+	}
+	isHomepage := existing.IsHomepage
+	if req.IsHomepage != nil {
+		isHomepage = *req.IsHomepage
 	}
 	blocks := req.Blocks
 	if blocks == nil {
@@ -345,9 +361,9 @@ func (h *handler) apiUpdateBuilderLayout(w http.ResponseWriter, r *http.Request)
 		ID:          id,
 		Name:        name,
 		Slug:        slug,
-		Description: req.Description,
+		Description: description,
 		Blocks:      blocks,
-		IsHomepage:  req.IsHomepage,
+		IsHomepage:  isHomepage,
 	})
 	if errors.Is(err, builder.ErrInvalidInput) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_input", err.Error())

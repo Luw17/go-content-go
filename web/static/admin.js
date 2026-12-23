@@ -286,13 +286,23 @@ function autoFillSEOMetadata() {
     seoTitleInput.value = t.length > 60 ? t.slice(0, 57).trimEnd() + "..." : t;
   }
   if (descInput && contentInput) {
-    const paragraphs = String(contentInput.value || "")
-      .split(/\n\s*\n/)
-      .map((p) => stripMarkdownForSEO(p))
-      .filter((p) => p.length >= 25);
-    const base = paragraphs[0] || stripMarkdownForSEO(contentInput.value || "");
-    if (base) {
-      let summary = base;
+    const rawBlocks = String(contentInput.value || "").split(/\n\s*\n/);
+    const bodyParagraphs = rawBlocks
+      .map((block) => block.trim())
+      .filter((block) => block && !/^#{1,6}\s/.test(block) && !/^\|.*\|/.test(block))
+      .map((block) => stripMarkdownForSEO(block))
+      .filter((text) => text.length > 0);
+    let summary = "";
+    for (const para of bodyParagraphs) {
+      summary = summary ? `${summary} ${para}` : para;
+      if (summary.length >= 120) {
+        break;
+      }
+    }
+    if (!summary) {
+      summary = stripMarkdownForSEO(contentInput.value || "");
+    }
+    if (summary) {
       if (summary.length > 158) {
         summary = summary.slice(0, 155).replace(/\s+\S*$/, "") + "...";
       }

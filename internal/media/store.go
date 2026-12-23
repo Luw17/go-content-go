@@ -547,20 +547,26 @@ func validateSVG(path string) error {
 				rootSeen = true
 			}
 			switch name {
-			case "script", "foreignobject", "iframe", "object", "embed", "audio", "video":
+			case "script", "foreignobject", "iframe", "object", "embed", "audio", "video",
+				"animate", "set", "animatetransform", "animatemotion":
 				return ErrInvalidFile
 			}
 			for _, attribute := range element.Attr {
 				attrName := strings.ToLower(attribute.Name.Local)
 				value := strings.TrimSpace(strings.ToLower(attribute.Value))
+				normalized := stripControlAndSpace(value)
 				if strings.HasPrefix(attrName, "on") || attrName == "style" {
 					return ErrInvalidFile
 				}
 				if (attrName == "href" || attrName == "src") &&
-					value != "" && !strings.HasPrefix(value, "#") && !strings.HasPrefix(value, "data:image/") {
+					normalized != "" &&
+					!strings.HasPrefix(normalized, "#") &&
+					!isAllowedSVGDataURI(normalized) {
 					return ErrInvalidFile
 				}
-				if strings.Contains(value, "javascript:") || strings.Contains(value, "expression(") {
+				if strings.Contains(normalized, "javascript:") ||
+					strings.Contains(normalized, "vbscript:") ||
+					strings.Contains(normalized, "expression(") {
 					return ErrInvalidFile
 				}
 			}
@@ -570,4 +576,31 @@ func validateSVG(path string) error {
 		return ErrInvalidFile
 	}
 	return nil
+}
+
+func stripControlAndSpace(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r <= ' ' || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func isAllowedSVGDataURI(normalized string) bool {
+	for _, prefix := range []string{
+		"data:image/png;",
+		"data:image/jpeg;",
+		"data:image/jpg;",
+		"data:image/webp;",
+		"data:image/gif;",
+	} {
+		if strings.HasPrefix(normalized, prefix) {
+			return true
+		}
+	}
+	return false
 }

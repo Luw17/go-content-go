@@ -2285,14 +2285,21 @@ func TestNative2FALoginFlowAndManagement(t *testing.T) {
 		t.Fatalf("login with valid 2FA code = %d (%s)", loginOK.Code, loginOK.Header().Get("Location"))
 	}
 
-	// 5. Disable 2FA
+	// 5. Disable 2FA requires reauthentication (password or valid TOTP code)
 	secEnabled := getWithCookies(handler, "/admin/security", sessionCookie)
 	disableCSRF := cookieNamed(t, secEnabled, csrfCookieName)
-	disableResp := postForm(handler, "/admin/security/totp/disable", url.Values{
+	disableNoAuth := postForm(handler, "/admin/security/totp/disable", url.Values{
 		"csrf_token": {csrfFromBody(t, secEnabled.Body.String())},
 	}, sessionCookie, disableCSRF)
+	if disableNoAuth.Code != http.StatusSeeOther || !strings.Contains(disableNoAuth.Header().Get("Location"), "error=reauth") {
+		t.Fatalf("disable 2FA without password = %d (%s), want redirect error=reauth", disableNoAuth.Code, disableNoAuth.Header().Get("Location"))
+	}
+	disableResp := postForm(handler, "/admin/security/totp/disable", url.Values{
+		"csrf_token": {csrfFromBody(t, secEnabled.Body.String())},
+		"password":   {"strong-password-123"},
+	}, sessionCookie, disableCSRF)
 	if disableResp.Code != http.StatusSeeOther || !strings.Contains(disableResp.Header().Get("Location"), "notice=disabled") {
-		t.Fatalf("disable 2FA response = %d", disableResp.Code)
+		t.Fatalf("disable 2FA response = %d (%s)", disableResp.Code, disableResp.Header().Get("Location"))
 	}
 }
 

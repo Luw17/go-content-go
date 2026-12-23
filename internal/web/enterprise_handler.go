@@ -450,8 +450,11 @@ func (h *handler) securityPage(w http.ResponseWriter, r *http.Request) {
 	case "recovery":
 		page.Notice = "Novos códigos de recuperação gerados. Os códigos anteriores foram invalidados."
 	}
-	if r.URL.Query().Get("error") == "invalid" {
+	switch r.URL.Query().Get("error") {
+	case "invalid":
 		page.Error = "Código de 6 dígitos inválido. Confira o aplicativo autenticador e tente novamente."
+	case "reauth":
+		page.Error = "Informe sua senha atual ou um código 2FA válido para desativar a autenticação de dois fatores."
 	}
 	h.renderAdmin(w, page)
 }
@@ -541,6 +544,23 @@ func (h *handler) disableTOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validCSRFToken(r) {
 		http.Error(w, "A sessão do formulário expirou.", http.StatusForbidden)
+		return
+	}
+	password := r.FormValue("password")
+	totpCode := strings.TrimSpace(r.FormValue("totp_code"))
+	confirmed := false
+	if password != "" {
+		if _, err := auth.Authenticate(r.Context(), h.db, user.Username, password); err == nil {
+			confirmed = true
+		}
+	}
+	if !confirmed && totpCode != "" {
+		if valid, err := auth.VerifyUserTOTP(r.Context(), h.db, user.ID, totpCode); err == nil && valid {
+			confirmed = true
+		}
+	}
+	if !confirmed {
+		http.Redirect(w, r, "/admin/security?error=reauth", http.StatusSeeOther)
 		return
 	}
 	if err := auth.DisableTOTP(r.Context(), h.db, user.ID); err != nil {

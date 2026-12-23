@@ -125,9 +125,25 @@ func TestWebhookBlocksPrivateTargetByDefault(t *testing.T) {
 	AllowPrivateTargetsForTest = false
 	defer func() { AllowPrivateTargetsForTest = prev }()
 
+	// Create must reject loopback, localhost, metadata, and CGNAT targets immediately.
+	for _, blocked := range []string{
+		srv.URL,
+		"http://localhost:8080/hook",
+		"http://169.254.169.254/latest/meta-data/",
+		"http://100.64.0.1/internal",
+		"http://0.1.2.3/hook",
+	} {
+		if _, err := Create(ctx, db, "Blocked Target", blocked, "", "*"); err == nil {
+			t.Fatalf("Create(%q) expected error, got nil", blocked)
+		}
+	}
+
+	// Simulate an existing private target in DB (e.g. legacy row or DNS rebinding) and ensure Dispatch still blocks it.
+	AllowPrivateTargetsForTest = true
 	if _, err := Create(ctx, db, "Localhost Blocked", srv.URL, "", "*"); err != nil {
 		t.Fatal(err)
 	}
+	AllowPrivateTargetsForTest = false
 	Dispatch(ctx, db, EventPostPublished, map[string]any{"slug": "blocked"})
 	list, err := List(ctx, db)
 	if err != nil || len(list) != 1 {

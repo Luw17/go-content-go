@@ -80,9 +80,9 @@ func (c *Cache) MiddlewareWithKey(next http.Handler, cacheKey func(*http.Request
 				expiresAt:  time.Now().Add(c.ttl),
 				lastAccess: time.Now(),
 			}
-			c.set(key, cached)
 			cached.header.Set("ETag", cached.etag)
 			cached.header.Set("Cache-Control", "public, max-age="+strconv.Itoa(int(c.ttl.Seconds())))
+			c.set(key, cached)
 			writeCached(w, r, cached)
 			return
 		}

@@ -237,6 +237,9 @@ func ListFiltered(ctx context.Context, db *sql.DB, f AdminFilter) ([]Item, int64
 	if f.Status == StatusDraft || f.Status == StatusPublished {
 		where = append(where, "status = ?")
 		args = append(args, f.Status)
+	} else if f.Status == "scheduled" {
+		where = append(where, "status = ? AND COALESCE(scheduled_at, '') != ''")
+		args = append(args, StatusDraft)
 	}
 	q := strings.TrimSpace(f.Query)
 	if q != "" {
@@ -335,7 +338,7 @@ func BySlugAndTypeAnyStatus(ctx context.Context, db *sql.DB, slug, contentType s
 		       posts.og_title, posts.og_description, posts.og_image, posts.twitter_card,
 		       posts.schema_type, posts.noindex, COALESCE(posts.layout_id, 0),
 		       posts.created_at, posts.updated_at,
-		       COALESCE(posts.published_at, ''), COALESCE(users.username, '')
+		       COALESCE(posts.published_at, ''), COALESCE(posts.scheduled_at, ''), COALESCE(users.username, '')
 		FROM posts
 		LEFT JOIN users ON users.id = posts.author_id
 		WHERE posts.slug = ? AND posts.content_type = ? AND posts.deleted_at IS NULL
@@ -344,7 +347,7 @@ func BySlugAndTypeAnyStatus(ctx context.Context, db *sql.DB, slug, contentType s
 		&item.FeaturedImage, &item.SEOTitle, &item.SEODescription, &item.CanonicalURL,
 		&item.OGTitle, &item.OGDescription, &item.OGImage, &item.TwitterCard,
 		&item.SchemaType, &noindexInt, &item.LayoutID,
-		&item.CreatedAt, &item.UpdatedAt, &item.PublishedAt, &item.Author,
+		&item.CreatedAt, &item.UpdatedAt, &item.PublishedAt, &item.ScheduledAt, &item.Author,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, ErrNotFound

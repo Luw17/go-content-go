@@ -17,10 +17,13 @@ func TestRenderMarkdownGFMTables(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderMarkdown() error = %v", err)
 	}
-	for _, want := range []string{"<table>", "<thead>", "<tbody>", `<th style="text-align:left">Recurso</th>`, `<td style="text-align:center"><strong>OK</strong></td>`, "safe"} {
+	for _, want := range []string{"<table>", "<thead>", "<tbody>", `<th align="left">Recurso</th>`, `<td align="center"><strong>OK</strong></td>`, "safe"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("rendered HTML missing %q:\n%s", want, html)
 		}
+	}
+	if strings.Contains(html, "style=") {
+		t.Errorf("rendered HTML should not emit inline style attributes (CSP): %s", html)
 	}
 	if strings.Contains(html, "<script>") {
 		t.Errorf("rendered HTML did not sanitize script tag inside table cell:\n%s", html)

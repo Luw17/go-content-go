@@ -37,7 +37,9 @@ var (
 	ErrInvalidInput = errors.New("invalid content input")
 	ErrSlugTaken    = errors.New("slug is already in use")
 	slugPattern     = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
-	markdown        = goldmark.New(goldmark.WithExtensions(extension.Table))
+	markdown        = goldmark.New(goldmark.WithExtensions(
+		extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
+	))
 	htmlPolicy      = newHTMLPolicy()
 )
 
@@ -45,7 +47,6 @@ func newHTMLPolicy() *bluemonday.Policy {
 	policy := bluemonday.UGCPolicy()
 	policy.AllowTables()
 	policy.AllowAttrs("align").OnElements("th", "td")
-	policy.AllowAttrs("style").Matching(regexp.MustCompile(`^text-align:\s*(left|center|right);?$`)).OnElements("th", "td")
 	return policy
 }
 

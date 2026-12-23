@@ -531,8 +531,10 @@ func (s *Store) SaveFormSubmission(ctx context.Context, sub FormSubmission) (For
 }
 
 func (s *Store) ListFormSubmissions(ctx context.Context, limit int) ([]FormSubmission, error) {
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 {
 		limit = 50
+	} else if limit > 5000 {
+		limit = 5000
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, form_id, page_path, sender_name, sender_email, message, created_at

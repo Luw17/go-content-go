@@ -29,10 +29,22 @@ func TestBaseURLResolution(t *testing.T) {
 		t.Errorf("BaseURL with TLS = %q, want https://secure.org", got)
 	}
 
+	// Untrusted X-Forwarded-Proto must not spoof HTTPS in BaseURL directly.
 	reqProxy := httptest.NewRequest(http.MethodGet, "http://proxy.org/path", nil)
 	reqProxy.Header.Set("X-Forwarded-Proto", "https")
-	if got := BaseURL(siteEmpty, reqProxy); got != "https://proxy.org" {
-		t.Errorf("BaseURL with proxy = %q, want https://proxy.org", got)
+	if got := BaseURL(siteEmpty, reqProxy); got != "http://proxy.org" {
+		t.Errorf("BaseURL with untrusted X-Forwarded-Proto = %q, want http://proxy.org", got)
+	}
+
+	// Explicit BaseURL resolved by a trusted-proxy-aware caller is honored.
+	meta := Build(Params{
+		Type:    TypeHome,
+		Site:    siteEmpty,
+		Request: reqProxy,
+		BaseURL: "https://proxy.org/",
+	})
+	if meta.CanonicalURL != "https://proxy.org/" {
+		t.Errorf("Build() CanonicalURL with explicit BaseURL = %q, want https://proxy.org/", meta.CanonicalURL)
 	}
 }
 

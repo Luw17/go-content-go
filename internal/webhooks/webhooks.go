@@ -68,9 +68,9 @@ func Create(ctx context.Context, db *sql.DB, name, rawURL, secret, events string
 	if len([]rune(name)) < 2 || len([]rune(name)) > 80 {
 		return Webhook{}, fmt.Errorf("%w: name must be between 2 and 80 characters", ErrInvalidWebhook)
 	}
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
-		return Webhook{}, fmt.Errorf("%w: URL must be http or https", ErrInvalidWebhook)
+	parsed, err := ValidateTargetURL(rawURL, AllowPrivateTargetsForTest)
+	if err != nil {
+		return Webhook{}, err
 	}
 	normalizedEvents, err := normalizeEvents(events)
 	if err != nil {
@@ -387,7 +387,41 @@ func matchesEvent(configured, event string) bool {
 	return false
 }
 
-func safeHTTPClient(allowPrivate bool) (*http.Client, *http.Transport) {
+var blockedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+// ValidateTargetURL checks that a webhook URL uses http/https and does not point to a blocked private/local host.
+func ValidateTargetURL(rawURL string, allowPrivate bool) (*url.URL, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+		return nil, fmt.Errorf("%w: URL must be http or https", ErrInvalidWebhook)
+	}
+	if !allowPrivate {
+		host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(parsed.Hostname())), ".")
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+			return nil, fmt.Errorf("%w: local or private webhook host is blocked", ErrInvalidWebhook)
+		}
+		if ip, err := netip.ParseAddr(host); err == nil && IsBlockedIP(ip) {
+			return nil, fmt.Errorf("%w: webhook target IP %s is blocked", ErrInvalidWebhook, ip.String())
+		}
+	}
+	return parsed, nil
+}
+
+// SafeHTTPClient returns an HTTP client with SSRF IP filtering and redirects disabled.
+func SafeHTTPClient(allowPrivate bool) (*http.Client, *http.Transport) {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -403,7 +437,7 @@ func safeHTTPClient(allowPrivate bool) (*http.Client, *http.Transport) {
 				return nil, errors.New("webhook host resolved to no IP addresses")
 			}
 			for _, ip := range ips {
-				if !allowPrivate && isBlockedIP(ip) {
+				if !allowPrivate && IsBlockedIP(ip) {
 					return nil, fmt.Errorf("webhook target IP %s is blocked", ip.String())
 				}
 			}
@@ -420,7 +454,23 @@ func safeHTTPClient(allowPrivate bool) (*http.Client, *http.Transport) {
 	return client, transport
 }
 
-func isBlockedIP(ip netip.Addr) bool {
+func safeHTTPClient(allowPrivate bool) (*http.Client, *http.Transport) {
+	return SafeHTTPClient(allowPrivate)
+}
+
+// IsBlockedIP reports whether ip belongs to a loopback, private, link-local, or reserved range.
+func IsBlockedIP(ip netip.Addr) bool {
+	if !ip.IsValid() {
+		return true
+	}
 	ip = ip.Unmap()
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	for _, prefix := range blockedPrefixes {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

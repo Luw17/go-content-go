@@ -30,6 +30,7 @@ type Params struct {
 	Item            *content.Item
 	FallbackSummary string
 	Request         *http.Request
+	BaseURL         string
 	Title           string
 	Description     string
 	CanonicalPath   string
@@ -66,7 +67,7 @@ func BaseURL(site siteconfig.Settings, r *http.Request) string {
 		return "http://localhost:8080"
 	}
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if r.TLS != nil {
 		scheme = "https"
 	}
 	host := r.Host
@@ -91,9 +92,16 @@ func AbsoluteURL(baseURL, raw string) string {
 	return baseURL + raw
 }
 
+func resolveBaseURL(p Params) string {
+	if trimmed := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/"); trimmed != "" {
+		return trimmed
+	}
+	return BaseURL(p.Site, p.Request)
+}
+
 // Build generates all SEO metadata according to the site settings and current page context.
 func Build(p Params) Metadata {
-	baseURL := BaseURL(p.Site, p.Request)
+	baseURL := resolveBaseURL(p)
 	m := Metadata{
 		OGSiteName: p.Site.Title,
 	}
@@ -404,7 +412,7 @@ func buildJSONLD(p Params, baseURL string, m Metadata) []string {
 // RenderHTML generates the complete <head> tags for SEO, Open Graph, Twitter Cards, and JSON-LD.
 func RenderHTML(p Params) template.HTML {
 	m := Build(p)
-	baseURL := BaseURL(p.Site, p.Request)
+	baseURL := resolveBaseURL(p)
 	var buf bytes.Buffer
 
 	// Canonical link
